@@ -53,6 +53,14 @@ impl DiffViews {
         self.reveal = Some(change);
     }
 
+    #[cfg(test)]
+    pub fn is_scrolled_sideways(&self, view: View) -> bool {
+        match view {
+            View::Inline => self.inline.x > 0.0,
+            _ => self.split_x.left > 0.0 && self.split_x.right > 0.0,
+        }
+    }
+
     /// Differences have other numbers in a new comparison. Returns whether
     /// one was about to be shown.
     pub fn forget_changes(&mut self) -> bool {

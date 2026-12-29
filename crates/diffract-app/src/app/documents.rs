@@ -55,6 +55,21 @@ impl App {
             }
             self.before = Some(Before { contents, view });
             self.toasts.show_undoable(message);
+        } else {
+            self.before = None;
+            self.toasts.hide_undoable();
+        }
+    }
+
+    /// Undo must not throw away what was typed after a replacement.
+    fn forget_before(&mut self, side: Side) {
+        let Some(before) = &mut self.before else {
+            return;
+        };
+        before.contents[side] = None;
+        if before.contents[side.other()].is_none() {
+            self.before = None;
+            self.toasts.hide_undoable();
         }
     }
 
@@ -83,7 +98,10 @@ impl App {
     ) {
         let name = side.name();
         match action {
-            DocumentAction::Edited => self.compare(ctx, Pause::Editing),
+            DocumentAction::Edited => {
+                self.forget_before(side);
+                self.compare(ctx, Pause::Editing);
+            }
             DocumentAction::Open => self.files.open(ctx, frame, side),
             DocumentAction::Paste => self.paste(ctx, side),
             DocumentAction::Copy => {
@@ -177,6 +195,7 @@ impl App {
         if text != document.text() {
             // One step of the editor's own undo.
             document.editor.rewrite(&text);
+            self.forget_before(side);
             self.compare(ctx, Pause::None);
         }
         if how == Transform::Sort {
@@ -250,39 +269,48 @@ impl App {
 
     /// Open a file into one side, or two files into both.
     fn open_all(&mut self, ctx: &Context, side: Side, files: Vec<ReadFile>) {
-        let mut files = self.readable(files);
-        files.truncate(2);
-        let first = if files.len() == 2 { Side::Left } else { side };
-        let is_too_large = |file: &Loaded| matches!(file, Loaded::TooLarge(_));
+        // A file that cannot be read keeps its side, so the other one does too.
+        let first = if files.len() >= 2 { Side::Left } else { side };
+        let sides = [first, first.other()];
+        let files: Vec<(Side, Loaded)> = sides
+            .into_iter()
+            .zip(files)
+            .flat_map(|(side, file)| {
+                let file = self.readable(vec![file]).pop();
+                file.map(|file| (side, file))
+            })
+            .collect();
+        let is_too_large = |(_, file): &(Side, Loaded)| matches!(file, Loaded::TooLarge(_));
         if files.iter().any(is_too_large) {
-            self.open_large(ctx, first, files);
+            self.open_large(ctx, files);
             return;
         }
-        let files: Vec<Content> = files
+        let files: Vec<(Side, Content)> = files
             .into_iter()
-            .filter_map(|file| match file {
-                Loaded::Text(content) => Some(content),
+            .filter_map(|(side, file)| match file {
+                Loaded::Text(content) => Some((side, content)),
                 Loaded::TooLarge(_) => None,
             })
             .collect();
         let names: Vec<&str> = files
             .iter()
-            .filter_map(|file| Some(file.source.as_ref()?.name.as_str()))
+            .filter_map(|(_, file)| Some(file.source.as_ref()?.name.as_str()))
             .collect();
         if names.is_empty() {
             return;
         }
         let message = format!("Opened {}", names.join(" and "));
         self.undoable(message, UndoView::Keep, |app| {
-            for (side, file) in [first, first.other()].into_iter().zip(files) {
+            for (side, file) in files {
                 app.set_document(ctx, side, file);
             }
         });
     }
 
     /// Show files that are too large to load, and what was opened with them.
-    fn open_large(&mut self, ctx: &Context, first: Side, files: Vec<Loaded>) {
-        for (side, file) in [first, first.other()].into_iter().zip(files) {
+    fn open_large(&mut self, ctx: &Context, files: Vec<(Side, Loaded)>) {
+        let first = files.first().map_or(Side::Left, |(side, _)| *side);
+        for (side, file) in files {
             let path = match file {
                 Loaded::TooLarge(path) => Some(path),
                 Loaded::Text(content) => content.source.and_then(|source| source.path),

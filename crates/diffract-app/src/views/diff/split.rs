@@ -35,6 +35,17 @@ impl DiffViews {
                 let mut scroll = Scroll::default();
                 scroll.reveal_row(area.height() - HEAD, ROW, row);
                 self.split_y = scroll.y;
+                for side in Side::BOTH {
+                    if let Some((_, cell)) = cell(session, row, side) {
+                        let mut scroll = Scroll {
+                            x: self.split_x[side],
+                            ..Scroll::default()
+                        };
+                        let width = panes[side].width() - GUTTER;
+                        scroll.reveal_x(width, cell.place(char_width(ui)));
+                        self.split_x[side] = scroll.x;
+                    }
+                }
             }
         }
         let flash = self.flash_strength(ui);

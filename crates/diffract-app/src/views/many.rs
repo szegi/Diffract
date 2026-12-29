@@ -235,7 +235,7 @@ impl ManyView {
 fn disagrees(matrix: &Matrix, row: &Row) -> bool {
     let cells = row.cells.iter().zip(&matrix.targets);
     let mut valid = cells.filter(|(_, target)| target.is_ok());
-    let look = |cell: &Option<Cell>| cell.as_ref().map(|c| (c.kind, c.text.clone()));
+    let look = |cell: &Option<Cell>| cell.as_ref().map(|c| (c.kind, c.text.clone(), c.full));
     let Some((first, _)) = valid.next() else {
         return false;
     };
@@ -396,6 +396,18 @@ mod tests {
         let matrix = compare_many(r#"{"x": 1, "y": 1}"#, &targets, &Default::default()).unwrap();
         let found: Vec<bool> = matrix.rows.iter().map(|r| disagrees(&matrix, r)).collect();
         assert_eq!(found, [false, true]);
+    }
+
+    #[test]
+    fn long_values_that_differ_at_the_end_disagree() {
+        let text = |v: u32| format!(r#"{{"x": {{"t": "{}", "v": {v}}}}}"#, "a".repeat(400));
+        let matrix = |b: u32| {
+            let targets = [target("a", &text(1)), target("b", &text(b))];
+            compare_many("{}", &targets, &Default::default()).unwrap()
+        };
+        let (same, other) = (matrix(1), matrix(2));
+        assert!(!disagrees(&same, &same.rows[0]));
+        assert!(disagrees(&other, &other.rows[0]));
     }
 
     #[test]

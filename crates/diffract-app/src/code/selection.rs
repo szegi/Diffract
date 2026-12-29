@@ -94,7 +94,8 @@ impl Selection {
                 pointer.button_double_clicked(PointerButton::Primary),
             )
         });
-        let starts = is_pressed && response.is_pointer_button_down_on();
+        // A tap can begin and end between two frames.
+        let starts = is_pressed && (response.is_pointer_button_down_on() || response.clicked());
         let is_word = is_double && response.double_clicked();
         if !starts && !is_word && !response.dragged_by(PointerButton::Primary) {
             return;

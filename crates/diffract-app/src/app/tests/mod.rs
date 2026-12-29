@@ -426,3 +426,76 @@ fn an_old_comparison_is_not_kept_for_a_hidden_table() {
     driver.set_documents("[1]", "[2]");
     assert!(old.upgrade().is_none());
 }
+
+#[test]
+fn undo_does_not_throw_away_what_was_typed_since() {
+    let mut driver = Driver::new();
+    driver.set_documents("[1]", "[2]");
+    driver.act(Action::ClearBoth);
+    driver
+        .app()
+        .model
+        .documents
+        .left
+        .editor
+        .rewrite("[\"typed\"]");
+    driver.act(Action::Document(Side::Left, DocumentAction::Edited));
+    assert!(driver.shows("Undo"));
+    driver.act(Action::Undo);
+    let documents = &driver.app().model.documents;
+    assert_eq!(documents.left.text(), "[\"typed\"]");
+    assert_eq!(documents.right.text(), "[2]");
+}
+
+#[test]
+fn a_file_keeps_its_side_when_the_other_cannot_be_read() {
+    let folder = TestFolder::new("half");
+    let start = Start {
+        files: vec![folder.path("missing.json"), folder.write("b.json", "[2]")],
+        ..Start::default()
+    };
+    let mut driver = Driver::with(vec2(1440.0, 900.0), start);
+    assert!(driver.shows("Couldn't open missing.json"));
+    let documents = &driver.app().model.documents;
+    assert!(documents.left.is_blank());
+    assert_eq!(documents.right.text(), "[2]");
+}
+
+#[test]
+fn a_tap_between_two_frames_places_the_caret() {
+    let mut driver = Driver::new();
+    driver.set_view(View::Edit);
+    driver.tap(eframe::egui::pos2(300.0, 300.0));
+    driver.type_text("[1]");
+    assert_eq!(driver.app().model.documents.left.text(), "[1]");
+}
+
+#[test]
+fn stepping_scrolls_sideways_to_what_differs() {
+    let mut driver = Driver::new();
+    let line = |end: &str| format!("[\"{}{end}\"]", "x".repeat(300));
+    driver.set_documents(&line("old"), &line("new"));
+    for view in [View::Split, View::Inline] {
+        driver.set_view(view);
+        driver.act(Action::Step(1));
+        driver.shot(&format!("sideways-{view:?}"));
+        assert!(driver.app().diff.is_scrolled_sideways(view));
+    }
+}
+
+#[test]
+fn the_selected_difference_is_visible_in_the_list() {
+    let mut driver = Driver::new();
+    let list = |plus: usize| {
+        let items: Vec<_> = (0..40).map(|n| format!("\"k{n}\":{}", n + plus)).collect();
+        format!("{{{}}}", items.join(","))
+    };
+    driver.set_documents(&list(0), &list(100));
+    driver.act(Action::Step(-1));
+    driver.shot("last-in-list");
+    let (scrolled, height) = driver.app().sidebar.list_position();
+    assert!(
+        scrolled + height >= 40.0 * 58.0 - 1.0,
+        "{scrolled} {height}"
+    );
+}

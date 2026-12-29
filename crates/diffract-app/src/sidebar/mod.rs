@@ -19,6 +19,9 @@ pub struct Sidebar {
     scroll: Scroll,
     /// A difference whose row should be in view.
     reveal: Option<usize>,
+    /// The height the list had when it was last scrolled to `reveal`. The
+    /// details beside it take a few frames to find their size.
+    revealed_at: Option<f32>,
     /// Where the list was drawn.
     #[cfg(test)]
     area: Option<eframe::egui::Rect>,
@@ -37,6 +40,7 @@ const KINDS: [ChangeKind; 6] = [
 impl Sidebar {
     pub fn reveal(&mut self, change: usize) {
         self.reveal = Some(change);
+        self.revealed_at = None;
     }
 
     /// Differences have other numbers in a new comparison.
@@ -135,6 +139,8 @@ fn show_chips(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
 }
 
 fn show_stepper(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
+    // Long numbers need a line of their own.
+    let is_long = model.changes.visible().len() >= 10_000;
     ui.horizontal(|ui| {
         let modes = [
             (
@@ -149,29 +155,39 @@ fn show_stepper(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
             model.settings.list_mode = mode;
             actions.push(Action::ListChanged);
         }
-        let visible = model.changes.visible().len();
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            ui.add_enabled_ui(visible > 0, |ui| {
-                let next = mini_button(ui, "Next").on_hover_text("Next difference (F7)");
-                if next.clicked() {
-                    actions.push(Action::Step(1));
-                }
-            });
-            let at = match model.changes.selected_position() {
-                Some(at) => count(at + 1),
-                None if visible > 0 => "–".into(),
-                None => "0".into(),
-            };
-            let text = format!("{at} of {}", count(visible));
-            ui.label(RichText::new(text).size(SMALL_SIZE));
-            ui.add_enabled_ui(visible > 0, |ui| {
-                let previous = mini_button(ui, "Previous");
-                let hint = "Previous difference (Shift+F7)";
-                if previous.on_hover_text(hint).clicked() {
-                    actions.push(Action::Step(-1));
-                }
-            });
+        if !is_long {
+            show_steps(ui, model, actions);
+        }
+    });
+    if is_long {
+        ui.horizontal(|ui| show_steps(ui, model, actions));
+    }
+}
+
+/// Buttons to go through the differences, and how far one has come.
+fn show_steps(ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
+    let visible = model.changes.visible().len();
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.add_enabled_ui(visible > 0, |ui| {
+            let next = mini_button(ui, "Next").on_hover_text("Next difference (F7)");
+            if next.clicked() {
+                actions.push(Action::Step(1));
+            }
+        });
+        let at = match model.changes.selected_position() {
+            Some(at) => count(at + 1),
+            None if visible > 0 => "–".into(),
+            None => "0".into(),
+        };
+        let text = format!("{at} of {}", count(visible));
+        ui.label(RichText::new(text).size(SMALL_SIZE));
+        ui.add_enabled_ui(visible > 0, |ui| {
+            let previous = mini_button(ui, "Previous");
+            let hint = "Previous difference (Shift+F7)";
+            if previous.on_hover_text(hint).clicked() {
+                actions.push(Action::Step(-1));
+            }
         });
     });
 }

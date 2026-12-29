@@ -30,6 +30,10 @@ impl DiffViews {
         };
         if let Some(line) = self.take_reveal(ui).and_then(|c| session.change_inline(c)) {
             self.inline.reveal_row(body.height(), ROW, line);
+            if let Some(cell) = session.inline_line(line).and_then(|at| cell(session, at)) {
+                let width = body.width() - GUTTER;
+                self.inline.reveal_x(width, cell.place(char_width(ui)));
+            }
         }
         let flash = self.flash_strength(ui);
         let lines = LinePainter::new(ui, model, flash);

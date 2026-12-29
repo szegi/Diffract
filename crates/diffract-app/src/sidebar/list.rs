@@ -26,6 +26,13 @@ impl Sidebar {
         pos2(area.left(), top + ITEM / 2.0)
     }
 
+    /// How far the list is scrolled, and the height it is drawn with.
+    #[cfg(test)]
+    pub fn list_position(&self) -> (f64, f64) {
+        let area = self.area.expect("the list is on screen");
+        (self.scroll.y, f64::from(area.height()))
+    }
+
     pub(super) fn show_list(&mut self, ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
         let area = ui.available_rect_before_wrap();
         ui.advance_cursor_after_rect(area);
@@ -40,7 +47,13 @@ impl Sidebar {
         let Some(session) = comparison.session() else {
             return;
         };
-        if let Some(change) = self.reveal.take() {
+        if let Some(change) = self.reveal {
+            // Until the list keeps its height.
+            if self.revealed_at.replace(area.height()) == Some(area.height()) {
+                self.reveal = None;
+            } else {
+                ui.ctx().request_repaint();
+            }
             if let Some(row) = model.changes.row_of(change, session, mode) {
                 self.scroll.include_row(area.height(), ITEM, row);
             }

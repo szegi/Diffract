@@ -150,6 +150,14 @@ impl Scroll {
         self.y = (row as f64 * f64::from(height) - f64::from(above)).max(0.0);
     }
 
+    /// Bring a place in a line into view, with some of what is before it.
+    pub fn reveal_x(&mut self, view_width: f32, x: f64) {
+        let width = f64::from(view_width);
+        if x < self.x || x > self.x + width * 0.9 {
+            self.x = (x - width / 3.0).max(0.0);
+        }
+    }
+
     /// Scroll as little as possible to show a row completely.
     pub fn include_row(&mut self, view_height: f32, height: f32, row: usize) {
         let top = row as f64 * f64::from(height);

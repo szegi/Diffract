@@ -141,6 +141,22 @@ impl Driver {
         }
     }
 
+    /// Press and release within one frame.
+    pub fn tap(&mut self, pos: Pos2) {
+        self.harness.event(Event::PointerMoved(pos));
+        self.harness.step();
+        // Not with `event`, which gives each one a frame of its own.
+        let press = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let events = [press(true), press(false)];
+        self.harness.input_mut().events.extend(events);
+        self.settle();
+    }
+
     pub fn double_click(&mut self, pos: Pos2) {
         self.harness.event(Event::PointerMoved(pos));
         self.harness.step();

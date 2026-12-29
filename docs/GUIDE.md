@@ -152,7 +152,6 @@ On macOS use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>.
 
 ## Limits
 
-- The list and the Markdown report hold the first 50,000 differences. The counts and the JSON Patch cover all of them.
 - The table shows the first 80 columns.
 - Documents may be nested up to 4,000 levels.
 - Large files must be UTF-8 to be read and searched. The first 100,000 matches are listed; all are counted. Up to 64 MB can be copied at once.

@@ -31,6 +31,11 @@ impl Toasts {
         self.current = None;
     }
 
+    /// Take the message away if it offers an Undo that is no longer there.
+    pub fn hide_undoable(&mut self) {
+        self.current.take_if(|toast| toast.has_undo);
+    }
+
     fn set(&mut self, text: String, has_undo: bool) {
         self.current = Some(Toast {
             text,

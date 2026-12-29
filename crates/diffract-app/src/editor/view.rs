@@ -118,13 +118,15 @@ impl Editor {
         let (clicks, shift) = ui.input(|i| (click_count(i), i.modifiers.shift));
         // Double clicks are known when the button is released.
         let is_repeated = clicks > 1 && response.clicked();
-        if !response.is_pointer_button_down_on() && !is_repeated {
+        let pressed = ui.input(|i| i.pointer.primary_pressed());
+        // A tap can begin and end between two frames.
+        let is_tap = pressed && response.clicked();
+        if !response.is_pointer_button_down_on() && !is_repeated && !is_tap {
             return;
         }
         let Some(pointer) = response.interact_pointer_pos() else {
             return;
         };
-        let pressed = ui.input(|i| i.pointer.primary_pressed());
         if !pressed && !response.dragged() && !is_repeated {
             return;
         }

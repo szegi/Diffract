@@ -169,6 +169,16 @@ impl LineCell<'_> {
         self.gutter + self.sign.map_or(0.0, |_| SIGN_WIDTH)
     }
 
+    /// Where what matters begins, from the left edge of the text: the part
+    /// that differs, or else the first character.
+    pub fn place(&self, char_width: f32) -> f64 {
+        let text = self.line.text;
+        let indent = text.len() - text.trim_start().len();
+        let start = self.emphasis.as_ref().map_or(indent, |part| part.start);
+        let before = text.get(..start).map_or(0, |text| text.chars().count());
+        before as f64 * f64::from(char_width)
+    }
+
     fn is_ignored(&self) -> bool {
         self.line.owner == Owner::Ignored
     }
