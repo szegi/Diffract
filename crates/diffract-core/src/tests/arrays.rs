@@ -295,3 +295,60 @@ fn renames_need_evidence() {
         assert!(changed(a, b, &o).iter().any(|(_, k)| *k == "ren"), "{}", a);
     }
 }
+
+/// Items are paired by their hashes, so equal ones with different hashes
+/// would be reported as removed and added.
+#[test]
+fn equal_values_have_equal_hashes() {
+    let values = [
+        r#"[{"id":null}]"#,
+        r#"[{"id":3}]"#,
+        "[{}]",
+        "[]",
+        r#"[{"id":3,"a":1},{"a":2}]"#,
+        r#"[{"a":1},{"a":2}]"#,
+        r#"[{"a":2},{"a":1}]"#,
+        r#"[{"id":null,"a":1},{"a":2}]"#,
+        r#"[[{"id":3,"a":" X"}]]"#,
+        r#"[[{"a":"x"}]]"#,
+        "[1,2]",
+        "[2,1]",
+        "[1.0,2.01]",
+        r#"{"a":[{"id":null}],"b":null}"#,
+        r#"{"a":[{}]}"#,
+    ];
+    let nodes: Vec<_> = values.iter().map(|v| parse(v, true).unwrap()).collect();
+    for bits in 0..64 {
+        let is_on = |bit: u32| bits & (1 << bit) != 0;
+        let o = Options {
+            array_match_key: is_on(0).then(|| "id".into()),
+            null_equals_missing: is_on(1),
+            ignore_paths: is_on(2).then(|| "**.id".into()).into_iter().collect(),
+            ignore_array_order: is_on(3),
+            ignore_case: is_on(4),
+            trim_strings: is_on(4),
+            number_tolerance: if is_on(5) { 0.1 } else { 0.0 },
+            ..opts()
+        };
+        let (cmp, _) = crate::diff::Cmp::new(&o);
+        for (l, left) in nodes.iter().zip(values) {
+            for (r, right) in nodes.iter().zip(values) {
+                if cmp.equal(l, r, &mut Vec::new(), &mut Vec::new()) {
+                    let hash = |node| cmp.hash(node, &mut Vec::new());
+                    assert_eq!(hash(l), hash(r), "{left} and {right} under {o:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_null_match_key_is_no_difference_when_null_equals_missing() {
+    let o = Options {
+        array_match_key: Some("id".into()),
+        null_equals_missing: true,
+        ..opts()
+    };
+    let c = run(r#"[[{"id":null,"a":1}]]"#, r#"[[5],[{"a":1}]]"#, &o);
+    assert_eq!(kinds(&c), [("[0]".to_string(), "add")]);
+}

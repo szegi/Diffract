@@ -139,7 +139,7 @@ impl Session {
 
     /// The first line of the inline view that shows a change.
     pub fn change_inline(&self, change: usize) -> Option<usize> {
-        let row = self.cmp.change_rows[change]?;
+        let row = (*self.cmp.change_rows.get(change)?)?;
         Some(
             self.inline
                 .partition_point(|line| (line.row as usize) < row),

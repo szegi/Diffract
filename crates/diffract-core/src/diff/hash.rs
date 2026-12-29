@@ -56,7 +56,7 @@ impl<'o> Cmp<'o> {
             }
             Value::String(s) => mix(mix(6) ^ hash_str(&self.norm(s))),
             Value::Array(items) => {
-                let unordered = self.o.ignore_array_order || self.is_keyed(items);
+                let unordered = self.may_be_unordered(items);
                 let mut h: u64 = if unordered { 7 } else { 8 };
                 let mut count = 0u64;
                 for (i, it) in items.iter().enumerate() {

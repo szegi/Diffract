@@ -71,6 +71,14 @@ impl<'o> Cmp<'o> {
         self.o.ignore_array_order || self.is_keyed(a) || self.is_keyed(b)
     }
 
+    /// May this array equal one that is compared without its order? The match
+    /// key can be in only one of two equal arrays, when it is ignored or null.
+    pub(super) fn may_be_unordered(&self, items: &[Node]) -> bool {
+        let has_objects = || items.iter().any(|n| matches!(n.value, Value::Object(_)));
+        self.o.ignore_array_order
+            || self.match_key().is_some() && (!self.ign.is_empty() || has_objects())
+    }
+
     pub fn item_key(&self, n: &Node) -> Option<String> {
         let k = self.match_key()?;
         match &n.value {
