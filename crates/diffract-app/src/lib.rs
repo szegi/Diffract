@@ -27,6 +27,8 @@ use settings::SettingsFile;
 
 /// Open the window and stay until it is closed.
 pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    prefer_x11_on_wsl();
     let icon = include_bytes!("../assets/icon.png");
     let icon = eframe::icon_data::from_png_bytes(icon).context("the icon cannot be read")?;
     let options = eframe::NativeOptions {
@@ -64,4 +66,19 @@ fn graphics() -> WgpuConfiguration {
         });
     }
     graphics
+}
+
+/// The Wayland server that shows Linux windows on Windows (WSLg) keeps drawing
+/// the old frame of a window that was maximized, and new windows open too
+/// small. With X11 it draws the frames itself, and both are right.
+///
+/// The variables are removed because the window and the clipboard both look at
+/// them. That is only safe before other threads start.
+#[cfg(target_os = "linux")]
+fn prefer_x11_on_wsl() {
+    let is_set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    if is_set("WSL_DISTRO_NAME") && is_set("DISPLAY") {
+        std::env::remove_var("WAYLAND_DISPLAY");
+        std::env::remove_var("WAYLAND_SOCKET");
+    }
 }
