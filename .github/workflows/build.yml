@@ -1,0 +1,153 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest] # macOS runs them in its build job
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The tests that draw the app need a graphics driver, here one in software.
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: cargo test --locked
+
+  build:
+    name: Build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            formats: nsis,wix
+          - name: macOS
+            os: macos-latest
+            formats: app,dmg
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+          # The oldest supported Ubuntu, so the packages also run on older systems.
+          - name: Linux
+            os: ubuntu-22.04
+            formats: deb,appimage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager@0.11.8,cargo-generate-rpm@0.21.1
+          fallback: cargo-install
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1-mesa-dri mesa-vulkan-drivers libxkbcommon-x11-0 xvfb imagemagick
+      - name: Tests (macOS)
+        if: runner.os == 'macOS'
+        run: cargo test --locked
+      - name: Build
+        if: runner.os != 'macOS'
+        run: cargo build --release --locked -p diffract
+      - name: Build one program for both kinds of Mac
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "10.15"
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked -p diffract --target $target
+          done
+          mkdir -p target/release
+          lipo -create -output target/release/diffract target/{aarch64,x86_64}-apple-darwin/release/diffract
+      - name: Make the installers
+        shell: bash
+        run: cargo packager --release -p diffract --formats ${{ matrix.formats }}
+      - name: Make the RPM package
+        if: runner.os == 'Linux'
+        run: cargo generate-rpm -p crates/diffract-app -o dist/
+
+      - name: Collect the files
+        shell: bash
+        run: |
+          mkdir -p out
+          version=$(cargo metadata --no-deps --format-version 1 | python3 -c "import json, sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name'] == 'diffract'))")
+          find dist -maxdepth 1 -type f \( -name '*-setup.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} out/ \;
+          case "$RUNNER_OS" in
+            Windows) cp target/release/diffract.exe "out/Diffract_${version}_x64-portable.exe" ;;
+            macOS) cp dist/*.dmg "out/Diffract_${version}_universal.dmg" ;;
+          esac
+          ls -la out
+
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        run: python .github/scripts/smoke.py target/release/diffract.exe
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach out/*.dmg -mountpoint /tmp/dmg -nobrowse
+          codesign --verify --deep --strict /tmp/dmg/Diffract.app
+          lipo -archs /tmp/dmg/Diffract.app/Contents/MacOS/*
+          python3 .github/scripts/smoke.py /tmp/dmg/Diffract.app/Contents/MacOS/diffract smoke-macos.png
+          hdiutil detach /tmp/dmg
+      - name: Smoke test (Linux)
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          sudo apt-get install -y ./out/*.deb
+          xvfb-run -a -s "-screen 0 1500x960x24" python3 .github/scripts/smoke.py /usr/bin/diffract smoke-deb.png
+          chmod +x out/*.AppImage
+          xvfb-run -a -s "-screen 0 1500x960x24" python3 .github/scripts/smoke.py out/*.AppImage smoke-appimage.png
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diffract-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os != 'Windows'
+        with:
+          name: smoke-${{ matrix.name }}
+          path: smoke-*.png
+          if-no-files-found: ignore
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: diffract-*
+          path: files
+          merge-multiple: true
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd files && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag \
+            --title "Diffract ${GITHUB_REF_NAME#v}" \
+            --notes-file ".github/release-notes/${GITHUB_REF_NAME}.md"

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=Development;
+Comment=Compare JSON documents
+Exec=diffract %F
+Icon=diffract
+Name=Diffract
+Terminal=false
+Type=Application
+MimeType=application/json

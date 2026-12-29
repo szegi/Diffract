@@ -1,0 +1,6 @@
+/target
+.DS_Store
+
+# Windows build output
+/dist
+build-log.txt

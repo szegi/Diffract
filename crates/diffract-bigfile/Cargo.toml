@@ -1,0 +1,12 @@
+[package]
+name = "diffract-bigfile"
+version = "1.0.0"
+edition = "2021"
+description = "Reading and searching text files that are too large to load, used by Diffract"
+repository = "https://github.com/szegi/Diffract"
+license = "MIT"
+publish = false
+
+[dependencies]
+memchr = "2"
+regex = "1"

@@ -1,0 +1,36 @@
+{
+  "orderId": "ORD-20931",
+  "status": "processing",
+  "createdAt": "2026-11-28T09:14:02Z",
+  "updatedAt": "2026-11-28T09:20:45Z",
+  "customer": {
+    "id": 4471,
+    "name": "Maja Kowalska",
+    "email": "maja.kowalska@example.com",
+    "address": {
+      "street": "ul. Floriańska 12",
+      "city": "Kraków",
+      "postcode": "31-019",
+      "country": "PL"
+    },
+    "tier": "silver"
+  },
+  "metadata": "{\"source\":\"web\",\"campaign\":\"xmas\",\"ab\":[\"B\"]}",
+  "items": [
+    { "sku": "LAMP-OAK-01", "name": "Oak desk lamp", "qty": 1, "price": 189.0 },
+    { "sku": "MUG-STONE-04", "name": "Stoneware mug", "qty": 4, "price": 32.5 },
+    { "sku": "RUG-WOOL-12", "name": "Wool rug 120x180", "qty": 1, "price": 649.0 }
+  ],
+  "tags": ["gift", "express", "fragile"],
+  "payment": {
+    "method": "card",
+    "last4": "4242",
+    "captured": false
+  },
+  "shipping": {
+    "carrier": "InPost",
+    "eta": "2026-12-02",
+    "cost": 14.99
+  },
+  "notes": null
+}

@@ -1,0 +1,78 @@
+[package]
+name = "diffract"
+version = "1.0.0"
+edition = "2021"
+description = "Compare JSON documents"
+repository = "https://github.com/szegi/Diffract"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+diffract-bigfile = { path = "../diffract-bigfile" }
+diffract-core = { path = "../diffract-core" }
+dirs = "7"
+eframe = "0.38.1"
+jiff = "0.2"
+log = "0.4"
+pollster = "1"
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-normalization = "0.1"
+unicode-segmentation = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["wgpu", "eframe"] }
+
+# Installers, made by cargo-packager.
+[package.metadata.packager]
+product-name = "Diffract"
+identifier = "app.diffract.jsoncompare"
+publisher = "Diffract"
+description = "Compare JSON documents"
+long-description = "Diffract compares two JSON documents structurally, with side-by-side and inline diff views, a navigable list of differences, ignore rules and JSON Patch export."
+homepage = "https://github.com/szegi/Diffract"
+category = "DeveloperTool"
+icons = ["assets/icon.png", "assets/icon.icns", "assets/icon.ico"]
+out-dir = "../../dist"
+binaries-dir = "../../target/release"
+
+[[package.metadata.packager.binaries]]
+path = "diffract"
+main = true
+
+[[package.metadata.packager.file-associations]]
+extensions = ["json"]
+name = "JSON document"
+description = "JSON document"
+mime-type = "application/json"
+role = "viewer"
+
+[package.metadata.packager.macos]
+minimum-system-version = "10.15"
+signing-identity = "-"
+info-plist-path = "assets/Info.plist"
+
+[package.metadata.packager.nsis]
+installer-mode = "currentUser"
+
+[package.metadata.packager.deb]
+section = "devel"
+depends = ["libc6", "libgcc-s1", "libxkbcommon0", "libxkbcommon-x11-0", "libegl1"]
+
+# The RPM package, made by cargo-generate-rpm.
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/diffract", dest = "/usr/bin/diffract", mode = "755" },
+    { source = "assets/diffract.desktop", dest = "/usr/share/applications/diffract.desktop", mode = "644" },
+    { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/diffract.png", mode = "644" },
+]
+requires = { libxkbcommon = "*", libxkbcommon-x11 = "*", libglvnd-egl = "*" }

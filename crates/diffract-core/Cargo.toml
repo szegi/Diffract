@@ -1,0 +1,10 @@
+[package]
+name = "diffract-core"
+version = "1.0.0"
+edition = "2021"
+description = "Structural JSON comparison engine used by Diffract"
+repository = "https://github.com/szegi/Diffract"
+license = "MIT"
+publish = false
+
+[dependencies]
