@@ -6,6 +6,7 @@ mod code;
 mod editor;
 mod format;
 mod model;
+mod replace;
 mod report;
 mod settings;
 mod sidebar;

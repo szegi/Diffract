@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(e.text(), "ab cd");
         assert!(e.delete(Motion::WordLeft));
         assert_eq!(e.text(), "ab ");
-        e.rewrite("{}");
+        e.rewrite(crate::editor::Rewrite::new("{}".into()));
         e.undo();
         e.undo();
         assert_eq!((e.text(), e.cursor), ("ab cd", Cursor::at(5)));

@@ -19,6 +19,8 @@
 - Syntax errors show the line and column, with a *Go to error* button.
 - *Format*, *Minify*, *Sort*, *Copy*, *Save* and *Clear* work on one side. *Swap* exchanges the two.
 - Actions that replace a whole document offer *Undo*.
+- Closing the window asks first when you changed a document and did not save it. A pasted document that you did not change is not asked about.
+- Saving replaces a file only once the new one is complete, so a crash does not leave half of it.
 - Files must be UTF-8, or UTF-16 with a byte order mark. Other encodings are refused, because guessing could change the data. Windows line endings are kept when you save.
 
 ## Views

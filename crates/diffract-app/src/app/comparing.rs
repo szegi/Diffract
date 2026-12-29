@@ -9,7 +9,7 @@ use crate::model::{Comparison, Model};
 use crate::task::{Poll, Task};
 
 /// Comparisons faster than this show no activity.
-const UNNOTICED_SECONDS: f64 = 0.25;
+pub(super) const UNNOTICED_SECONDS: f64 = 0.25;
 
 /// How long to wait for more input before comparing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +102,6 @@ fn run(left: &str, right: &str, options: &Options) -> Finished {
     with_big_stack(|| Comparison::run(left, right, options))
 }
 
-fn now(ctx: &Context) -> f64 {
+pub(super) fn now(ctx: &Context) -> f64 {
     ctx.input(|i| i.time)
 }

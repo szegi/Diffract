@@ -103,6 +103,7 @@ impl App {
                 ctx.copy_text(text);
                 self.toasts.show(message);
             }
+            Action::Close(choice) => self.answer_closing(ctx, frame, choice),
             Action::Tell(message) => self.toasts.show(message),
             Action::Undo => self.undo(ctx),
         }

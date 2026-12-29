@@ -6,6 +6,7 @@ mod commands;
 mod history;
 mod input;
 mod layout;
+mod state;
 mod view;
 
 use std::ops::Range;
@@ -15,6 +16,7 @@ use diffract_core::ChangeKind;
 use crate::widgets::Scroll;
 use buffer::Buffer;
 use history::{Edit, History};
+pub use state::TextState;
 pub use view::EditorLook;
 
 pub const ROW: f32 = 20.0;
@@ -60,6 +62,22 @@ enum Reveal {
     CaretWithContext,
 }
 
+/// A whole new text. Making one takes time for large texts, and can be done on
+/// any thread.
+pub struct Rewrite {
+    buffer: Buffer,
+    text: String,
+}
+
+impl Rewrite {
+    pub fn new(text: String) -> Rewrite {
+        Rewrite {
+            buffer: Buffer::new(text.clone()),
+            text,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Editor {
     buffer: Buffer,
@@ -97,10 +115,34 @@ impl Editor {
     }
 
     /// Replace the whole text as one step that can be undone.
-    pub fn rewrite(&mut self, text: &str) {
-        self.replace(0..self.buffer.len(), text);
+    pub fn rewrite(&mut self, new: Rewrite) {
+        let old = std::mem::replace(&mut self.buffer, new.buffer);
+        let before = self.cursor;
         self.set_cursor(Cursor::default());
+        self.band = None;
+        self.history.record(Edit {
+            at: 0,
+            removed: old.into_text(),
+            inserted: new.text,
+            before,
+            after: self.cursor,
+            state: TextState::new(),
+        });
         self.scroll = Scroll::default();
+    }
+
+    pub fn state(&self) -> TextState {
+        self.history.state()
+    }
+
+    pub fn knows(&self, state: TextState) -> bool {
+        self.history.knows(state)
+    }
+
+    /// Undo can return to the text as it is now, even in the middle of a word.
+    pub fn keep_state(&mut self) -> TextState {
+        self.history.end_typing();
+        self.state()
     }
 
     pub fn focus(&mut self) {
@@ -148,6 +190,7 @@ impl Editor {
             inserted: with.to_string(),
             before,
             after: self.cursor,
+            state: TextState::new(),
         });
     }
 

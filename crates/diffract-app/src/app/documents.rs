@@ -3,21 +3,27 @@
 use std::sync::Arc;
 
 use diffract_core::huge::Outcome;
-use diffract_core::{transform, with_big_stack, Side, Sides, Transform};
+use diffract_core::{with_big_stack, Side, Sides, Transform};
 use eframe::egui::Context;
 use eframe::Frame;
 
 use super::comparing::Pause;
-use super::files::{write_text, FileEvent, Loaded, ReadFile};
+use super::files::{write_text, FileEvent, Loaded, ReadFile, Saved};
 use super::{App, DocumentAction};
 use crate::model::{Content, Source, View, PASTED};
 
 /// How things were before a whole document was replaced.
 pub(super) struct Before {
     /// Only what was replaced: the other document may be edited since.
-    contents: Sides<Option<Content>>,
+    contents: Sides<Option<Replaced>>,
     /// Set when the view should go back as well.
     view: Option<View>,
+}
+
+struct Replaced {
+    content: Content,
+    /// It had changes that are in no file.
+    is_unsaved: bool,
 }
 
 /// Whether Undo also returns to the view before.
@@ -43,15 +49,18 @@ impl App {
     ) {
         let documents = &self.model.documents;
         let had_text = Side::BOTH.iter().any(|side| !documents[*side].is_blank());
-        let mut contents = Sides::from_fn(|side| Some(documents[side].content()));
+        let mut contents = Sides::from_fn(|side| {
+            Some(Replaced {
+                content: documents[side].content(),
+                is_unsaved: documents[side].is_unsaved(),
+            })
+        });
         let view = (view == UndoView::Restore).then_some(self.model.settings.view);
         change(self);
         if had_text {
             for side in Side::BOTH {
-                let now = Some(self.model.documents[side].content());
-                if contents[side] == now {
-                    contents[side] = None;
-                }
+                let now = self.model.documents[side].content();
+                contents[side].take_if(|old| old.content == now);
             }
             self.before = Some(Before { contents, view });
             self.toasts.show_undoable(message);
@@ -62,7 +71,7 @@ impl App {
     }
 
     /// Undo must not throw away what was typed after a replacement.
-    fn forget_before(&mut self, side: Side) {
+    pub(super) fn forget_before(&mut self, side: Side) {
         let Some(before) = &mut self.before else {
             return;
         };
@@ -79,9 +88,12 @@ impl App {
             return;
         };
         let Sides { left, right } = before.contents;
-        for (side, content) in [(Side::Left, left), (Side::Right, right)] {
-            if let Some(content) = content {
-                self.set_document(ctx, side, content);
+        for (side, replaced) in [(Side::Left, left), (Side::Right, right)] {
+            if let Some(replaced) = replaced {
+                self.set_document(ctx, side, replaced.content);
+                if replaced.is_unsaved {
+                    self.model.documents[side].mark_unsaved();
+                }
             }
         }
         if let Some(view) = before.view {
@@ -157,50 +169,24 @@ impl App {
         });
     }
 
-    fn save_document(&mut self, ctx: &Context, frame: &Frame, side: Side) {
-        let document = &self.model.documents[side];
+    pub(super) fn save_document(&mut self, ctx: &Context, frame: &Frame, side: Side) {
+        let document = &mut self.model.documents[side];
         if document.text().is_empty() {
             self.toasts.show(format!("{} is empty", side.name()));
             return;
         }
+        let state = document.editor.keep_state();
         let name = document.file_name().unwrap_or(match side {
             Side::Left => "original.json",
             Side::Right => "modified.json",
         });
         let text = document.output();
-        let message = format!("{} saved", side.name());
-        let write = move |path: &std::path::Path| write_text(path, &text);
-        self.files.save(ctx, frame, name, message, write);
-    }
-
-    fn rewrite(&mut self, ctx: &Context, side: Side, how: Transform) {
-        let document = &mut self.model.documents[side];
-        if document.is_blank() {
-            return;
-        }
-        let options = self.model.settings.options.to_core(&Default::default());
-        let changed = with_big_stack(|| transform(document.text(), how, &options));
-        let text = match changed {
-            Ok(Ok(text)) => text,
-            Ok(Err(error)) => {
-                let message = format!("{} isn't valid JSON: {}", side.name(), error.message);
-                self.toasts.show(message);
-                return;
-            }
-            Err(error) => {
-                self.toasts.show(error);
-                return;
-            }
+        let saved = Saved {
+            message: format!("{} saved", side.name()),
+            state: Some(state),
         };
-        if text != document.text() {
-            // One step of the editor's own undo.
-            document.editor.rewrite(&text);
-            self.forget_before(side);
-            self.compare(ctx, Pause::None);
-        }
-        if how == Transform::Sort {
-            self.toasts.show(format!("{} sorted", side.name()));
-        }
+        let write = move |path: &std::path::Path| write_text(path, &text);
+        self.files.save(ctx, frame, name, saved, write);
     }
 
     pub(super) fn swap(&mut self, ctx: &Context) {
@@ -236,10 +222,23 @@ impl App {
         });
     }
 
-    pub(super) fn handle_file_event(&mut self, ctx: &Context, event: FileEvent) {
+    pub(super) fn handle_file_event(&mut self, ctx: &Context, frame: &Frame, event: FileEvent) {
         match event {
             FileEvent::Cancelled => {}
-            FileEvent::Saved(message) | FileEvent::Failed(message) => self.toasts.show(message),
+            FileEvent::Saved(saved) => {
+                self.toasts.show(saved.message);
+                if let Some(state) = saved.state {
+                    for side in Side::BOTH {
+                        self.model.documents[side].mark_saved(state);
+                    }
+                    self.save_next(ctx, frame);
+                }
+            }
+            FileEvent::Failed(message) => {
+                self.toasts.show(message);
+                self.stop_closing();
+            }
+            FileEvent::SaveCancelled => self.stop_closing(),
             FileEvent::LargePicked(side, path) => self.large.set_file(side, &path),
             FileEvent::Opened(side, file) => self.open_all(ctx, side, vec![file]),
             FileEvent::Dropped(side, files) => self.open_all(ctx, side, files),

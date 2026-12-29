@@ -134,7 +134,11 @@ What the app knows is kept in two places:
 
 `Settings` ([`settings.rs`](../crates/diffract-app/src/settings.rs)) is the part of the model that survives a restart. It is written to `Diffract/settings.json` in the user's configuration folder whenever it has changed. A settings file that cannot be read is never overwritten: it is renamed, and the app says so. If even that fails, nothing is saved until the next start.
 
-The documents are not saved between starts, and closing the window does not ask about changes. Replacing a whole document (open, paste, drop, clear) also discards the undo history of its editor. `App::before` holds one step back, which can only be reached from the message on screen.
+The documents are not saved between starts. Closing the window asks about documents that somebody changed and did not save ([`app/closing.rs`](../crates/diffract-app/src/app/closing.rs)). Text that was only opened or pasted does not count. Every edit gives the text a new `TextState` ([`editor/state.rs`](../crates/diffract-app/src/editor/state.rs)) and undo returns to the earlier one, so a document is unsaved when its state is not the one that was opened or saved last.
+
+Files are saved through [`replace.rs`](../crates/diffract-app/src/replace.rs): the new content is written to a second file beside the old one, and takes its place only when it is complete on the disk.
+
+Replacing a whole document (open, paste, drop, clear) also discards the undo history of its editor. `App::before` holds one step back, which can only be reached from the message on screen.
 
 ### Starting and failing
 
@@ -157,6 +161,7 @@ sequenceDiagram
     A->>B: receive(): is anything done?
     B-->>A: file events, a new comparison
     A->>M: take the results in
+    A->>A: handle_close()
     A->>A: handle_shortcuts()
     A->>V: draw(model, &mut actions)
     V->>M: read what to show
@@ -192,6 +197,7 @@ egui draws a frame only when something happens. So work on another thread has to
 | Work | Started by | Mechanism |
 | --- | --- | --- |
 | Comparing the two documents | [`app/comparing.rs`](../crates/diffract-app/src/app/comparing.rs) | `Task` |
+| Format, Minify and Sort | [`app/rewriting.rs`](../crates/diffract-app/src/app/rewriting.rs) | `Task`. The result is thrown away if the text changed in the meantime |
 | File dialogs, reading and writing files | [`app/files.rs`](../crates/diffract-app/src/app/files.rs) | A list of `Task`s that end in a `FileEvent` |
 | Building a table, comparing one with many | [`views/table.rs`](../crates/diffract-app/src/views/table.rs), [`views/many.rs`](../crates/diffract-app/src/views/many.rs) | `Task` kept in the view |
 | Comparing record files | [`huge/job.rs`](../crates/diffract-core/src/huge/job.rs) | `Job` with shared progress that can be cancelled |
@@ -224,7 +230,6 @@ Parsing and comparing are recursive, and a document may be nested 4,000 levels d
 
 These run on the interface thread today. Moving one of them into a `Task` is welcome, adding another is not:
 
-- Format, Minify and Sort (`rewrite` in [`app/documents.rs`](../crates/diffract-app/src/app/documents.rs)). Formatting 50 MB takes a few seconds.
 - Copying a patch or a document as shown, building the Markdown report ([`app/export.rs`](../crates/diffract-app/src/app/export.rs)), and opening a record from the large-file view.
 - Reading the visible rows of a large file. The index keeps each read small, but a slow or remote disk is felt.
 

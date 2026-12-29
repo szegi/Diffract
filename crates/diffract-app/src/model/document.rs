@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use diffract_core::Side;
 
-use crate::editor::Editor;
+use crate::editor::{Editor, TextState};
 
 /// Where a document came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub struct Document {
     pub source: Option<Source>,
     /// The editor works with `\n`; saving restores the file's own endings.
     has_crlf: bool,
+    /// The text that was opened, pasted or saved last.
+    saved: Option<TextState>,
 }
 
 /// A document's content at one moment.
@@ -46,6 +48,23 @@ impl Document {
         }
         self.editor.set_text(text);
         self.source = source;
+        self.saved = Some(self.editor.state());
+    }
+
+    /// Somebody changed the text, and no file has it like this.
+    pub fn is_unsaved(&self) -> bool {
+        !self.is_blank() && self.saved != Some(self.editor.state())
+    }
+
+    pub fn mark_unsaved(&mut self) {
+        self.saved = None;
+    }
+
+    /// The text was saved as it was in this state, if it is this document's.
+    pub fn mark_saved(&mut self, state: TextState) {
+        if self.editor.knows(state) {
+            self.saved = Some(state);
+        }
     }
 
     pub fn content(&self) -> Content {
@@ -90,6 +109,30 @@ pub const PASTED: &str = "pasted";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_returns_to_what_was_saved() {
+        use crate::editor::Rewrite;
+        let mut document = Document::default();
+        assert!(!document.is_unsaved());
+        document.set(Content {
+            text: "[1]".into(),
+            source: None,
+        });
+        let opened = document.editor.state();
+        assert!(!document.is_unsaved());
+        document.editor.rewrite(Rewrite::new("[2]".into()));
+        assert!(document.is_unsaved());
+        document.mark_saved(document.editor.state());
+        assert!(!document.is_unsaved());
+        document.mark_saved(opened);
+        assert!(document.is_unsaved());
+        // A state of another document.
+        document.mark_saved(Editor::default().state());
+        assert!(document.is_unsaved());
+        document.editor.rewrite(Rewrite::new(" ".into()));
+        assert!(!document.is_unsaved(), "there is nothing to lose");
+    }
 
     #[test]
     fn line_endings_survive_editing() {

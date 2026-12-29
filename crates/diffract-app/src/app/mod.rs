@@ -2,12 +2,14 @@
 
 mod action;
 mod apply;
+mod closing;
 mod comparing;
 mod documents;
 mod drops;
 mod export;
 mod files;
 mod navigation;
+mod rewriting;
 mod shortcuts;
 #[cfg(test)]
 mod tests;
@@ -18,12 +20,16 @@ use diffract_core::Side;
 use eframe::egui::{pos2, vec2, CentralPanel, Color32, Context, Frame as Fill, Panel, Rect, Ui};
 use eframe::Frame;
 
-pub use action::{Action, DocumentAction, Export, LargeAction, ManyAction};
+pub use action::{Action, CloseChoice, DocumentAction, Export, LargeAction, ManyAction};
+use closing::Closing;
 use comparing::{Comparer, Pause};
 use documents::Before;
 use files::{FileEvent, FileTasks};
+use rewriting::Rewriter;
 
-use crate::chrome::{show_options, show_status_bar, Toasts, Toolbar, ToolbarState};
+use crate::chrome::{
+    show_close_question, show_options, show_status_bar, Toasts, Toolbar, ToolbarState,
+};
 use crate::model::{Model, View};
 use crate::settings::SettingsFile;
 use crate::sidebar::Sidebar;
@@ -57,8 +63,10 @@ pub struct App {
     toasts: Toasts,
 
     comparer: Comparer,
+    rewriter: Rewriter,
     files: FileTasks,
     before: Option<Before>,
+    closing: Closing,
     /// The document that had the focus last.
     focused_side: Side,
     /// The path of a difference to jump to when the next comparison is done.
@@ -98,8 +106,10 @@ impl App {
             large: LargeView::default(),
             toasts,
             comparer: Comparer::default(),
+            rewriter: Rewriter::default(),
             files: FileTasks::default(),
             before: None,
+            closing: Closing::default(),
             focused_side: Side::Left,
             select_after_comparing: None,
             smoke_file: start.smoke_file,
@@ -117,10 +127,11 @@ impl App {
     }
 
     /// Take in what background work has finished.
-    fn receive(&mut self, ctx: &Context) {
+    fn receive(&mut self, ctx: &Context, frame: &Frame) {
         for event in self.files.poll() {
-            self.handle_file_event(ctx, event);
+            self.handle_file_event(ctx, frame, event);
         }
+        self.receive_rewrites(ctx);
         match self.comparer.update(ctx, &self.model) {
             Some(Ok(comparison)) => self.show_comparison(comparison),
             Some(Err(error)) => self.toasts.show(format!("Comparison failed: {error}")),
@@ -158,8 +169,12 @@ impl App {
             self.draw_view(ui, actions);
         });
         let stage = stage.response.rect;
-        self.handle_drops(ui.ctx(), frame, stage);
-        if self.comparer.is_busy(ui.ctx()) {
+        if self.closing == Closing::Asking {
+            show_close_question(ui.ctx(), &self.model, actions);
+        } else {
+            self.handle_drops(ui.ctx(), frame, stage);
+        }
+        if self.comparer.is_busy(ui.ctx()) || self.rewriter.is_busy(ui.ctx()) {
             paint_activity(ui, stage);
         }
         self.toasts.draw(ui.ctx(), actions);
@@ -235,8 +250,11 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, frame: &mut Frame) {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
-        self.receive(&ctx);
-        self.handle_shortcuts(&ctx, &mut actions);
+        self.receive(&ctx, frame);
+        self.handle_close(&ctx);
+        if self.closing != Closing::Asking {
+            self.handle_shortcuts(&ctx, &mut actions);
+        }
         self.draw(ui, frame, &mut actions);
         if !actions.is_empty() {
             // Show what they change right away.

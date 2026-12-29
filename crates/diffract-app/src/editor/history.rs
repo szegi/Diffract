@@ -1,6 +1,6 @@
 //! Undo and redo.
 
-use super::Cursor;
+use super::{Cursor, TextState};
 
 /// Edits that are kept, and the text they may hold in all.
 const MAX_EDITS: usize = 1000;
@@ -12,17 +12,41 @@ pub struct Edit {
     pub inserted: String,
     pub before: Cursor,
     pub after: Cursor,
+    /// The text with this edit.
+    pub state: TextState,
 }
 
-#[derive(Default)]
 pub struct History {
+    /// The text before all edits that are kept.
+    oldest: TextState,
     done: Vec<Edit>,
     undone: Vec<Edit>,
     /// The next typed character may join the latest edit.
     is_typing: bool,
 }
 
+impl Default for History {
+    fn default() -> History {
+        History {
+            oldest: TextState::new(),
+            done: Vec::new(),
+            undone: Vec::new(),
+            is_typing: false,
+        }
+    }
+}
+
 impl History {
+    pub fn state(&self) -> TextState {
+        self.done.last().map_or(self.oldest, |edit| edit.state)
+    }
+
+    /// The text is in this state, or undo or redo can lead to it.
+    pub fn knows(&self, state: TextState) -> bool {
+        let mut edits = self.done.iter().chain(&self.undone);
+        self.oldest == state || edits.any(|edit| edit.state == state)
+    }
+
     pub fn record(&mut self, edit: Edit) {
         self.undone.clear();
         let is_typed = edit.removed.is_empty() && edit.inserted.chars().count() == 1;
@@ -36,6 +60,7 @@ impl History {
             {
                 last.inserted.push_str(&edit.inserted);
                 last.after = edit.after;
+                last.state = edit.state;
             }
             _ => self.done.push(edit),
         }
@@ -77,6 +102,8 @@ impl History {
             }
             kept += 1;
         }
-        self.done.drain(..self.done.len() - kept);
+        if let Some(last) = self.done.drain(..self.done.len() - kept).next_back() {
+            self.oldest = last.state;
+        }
     }
 }

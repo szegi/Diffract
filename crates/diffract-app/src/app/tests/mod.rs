@@ -1,6 +1,7 @@
 mod driver;
 mod films;
 mod large;
+mod safety;
 mod selecting;
 
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use diffract_core::{ChangeKind, Side};
 use eframe::egui::{vec2, DroppedFile, Key, Modifiers};
 
 use super::{Action, DocumentAction, LargeAction, ManyAction, Start};
+use crate::editor::Rewrite;
 use crate::model::labels::{path_label, SortSuggestion};
 use crate::model::{Content, ListMode, View};
 use crate::settings::ThemeChoice;
@@ -397,7 +399,13 @@ fn undo_leaves_the_other_document_alone() {
     let mut driver = Driver::new();
     driver.set_documents("[1]", "[2]");
     driver.act(Action::Document(Side::Left, DocumentAction::Clear));
-    let typed = |app: &mut super::App| app.model.documents.right.editor.rewrite("[2, 3]");
+    let typed = |app: &mut super::App| {
+        app.model
+            .documents
+            .right
+            .editor
+            .rewrite(Rewrite::new("[2, 3]".into()))
+    };
     typed(driver.app());
     driver.act(Action::Undo);
     let documents = &driver.app().model.documents;
@@ -438,7 +446,7 @@ fn undo_does_not_throw_away_what_was_typed_since() {
         .documents
         .left
         .editor
-        .rewrite("[\"typed\"]");
+        .rewrite(Rewrite::new("[\"typed\"]".into()));
     driver.act(Action::Document(Side::Left, DocumentAction::Edited));
     assert!(driver.shows("Undo"));
     driver.act(Action::Undo);

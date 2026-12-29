@@ -1,7 +1,8 @@
 //! Copying and saving results.
 
 use std::collections::HashSet;
-use std::fs;
+use std::fs::File;
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -10,11 +11,12 @@ use diffract_core::{with_big_stack, Session, Side};
 use eframe::egui::Context;
 use eframe::Frame;
 
-use super::files::write_text;
+use super::files::{write_text, Saved};
 use super::{App, Export};
 use crate::format::counted;
 use crate::model::labels::path_label;
 use crate::model::Comparison;
+use crate::replace::replace_file;
 use crate::report;
 
 impl App {
@@ -45,9 +47,8 @@ impl App {
             Export::SaveReport => {
                 let text = report::build(&self.model, session);
                 let write = move |path: &Path| write_text(path, &text);
-                let message = "Report saved".to_string();
-                self.files
-                    .save(ctx, frame, "diff-report.md", message, write);
+                let saved = Saved::export("Report saved");
+                self.files.save(ctx, frame, "diff-report.md", saved, write);
             }
             Export::CopyPaths => self.copy_paths(ctx, session),
             Export::CopyShown(side) => {
@@ -90,7 +91,7 @@ impl App {
             write_text(path, &with_big_stack(make)?)
         };
         self.files
-            .save(ctx, frame, name, message.to_string(), write);
+            .save(ctx, frame, name, Saved::export(message), write);
     }
 
     fn copy_paths(&mut self, ctx: &Context, session: &Session) {
@@ -127,11 +128,13 @@ impl App {
         outcome: Arc<Outcome>,
     ) {
         let write = move |path: &Path| {
-            let copied = fs::copy(outcome.report(), path);
-            copied.map(|_| ()).map_err(|error| error.to_string())
+            replace_file(path, |file| {
+                let mut report = File::open(outcome.report())?;
+                io::copy(&mut report, file).map(|_| ())
+            })
         };
-        let message = "Report saved".to_string();
+        let saved = Saved::export("Report saved");
         self.files
-            .save(ctx, frame, "differences.ndjson", message, write);
+            .save(ctx, frame, "differences.ndjson", saved, write);
     }
 }

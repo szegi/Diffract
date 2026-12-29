@@ -22,6 +22,10 @@ impl Buffer {
         buffer
     }
 
+    pub fn into_text(self) -> String {
+        self.text
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }

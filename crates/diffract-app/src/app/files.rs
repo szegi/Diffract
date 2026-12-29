@@ -1,14 +1,19 @@
 //! File dialogs, reading and writing, all away from the interface.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use diffract_core::{decode_text, Side};
 use eframe::egui::Context;
 use eframe::Frame;
 use rfd::AsyncFileDialog;
 
+use crate::editor::TextState;
 use crate::model::{Content, Source};
+use crate::replace::replace_file;
 use crate::task::{Poll, Task};
 
 /// Larger files are not loaded: together with their comparison they would
@@ -31,14 +36,36 @@ pub enum FileEvent {
     Dropped(Side, Vec<ReadFile>),
     Targets(Vec<ReadFile>),
     LargePicked(Side, PathBuf),
+    Saved(Saved),
+    SaveCancelled,
     /// Holds the message to show.
-    Saved(String),
     Failed(String),
     Cancelled,
 }
 
+pub struct Saved {
+    pub message: String,
+    /// The document's text that is in the file now. Not for exports.
+    pub state: Option<TextState>,
+}
+
 #[derive(Default)]
-pub struct FileTasks(Vec<Task<FileEvent>>);
+pub struct FileTasks(Vec<FileTask>);
+
+struct FileTask {
+    task: Task<FileEvent>,
+    /// Set once it writes to a file.
+    is_writing: Arc<AtomicBool>,
+}
+
+impl Saved {
+    pub fn export(message: impl Into<String>) -> Saved {
+        Saved {
+            message: message.into(),
+            state: None,
+        }
+    }
+}
 
 impl FileTasks {
     #[cfg(test)]
@@ -46,9 +73,34 @@ impl FileTasks {
         self.0.is_empty()
     }
 
+    /// A file would not be saved if the program ended now, or its result is
+    /// not known yet.
+    pub fn is_writing(&self) -> bool {
+        let mut tasks = self.0.iter();
+        tasks.any(|file| file.is_writing.load(Ordering::Relaxed))
+    }
+
+    fn start(&mut self, ctx: &Context, work: impl FnOnce() -> FileEvent + Send + 'static) {
+        self.start_writing(ctx, |_| work());
+    }
+
+    /// `work` sets the flag when it begins to write.
+    fn start_writing(
+        &mut self,
+        ctx: &Context,
+        work: impl FnOnce(&AtomicBool) -> FileEvent + Send + 'static,
+    ) {
+        let is_writing = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&is_writing);
+        self.0.push(FileTask {
+            task: Task::spawn(ctx, move || work(&flag)),
+            is_writing,
+        });
+    }
+
     pub fn poll(&mut self) -> Vec<FileEvent> {
         let mut events = Vec::new();
-        self.0.retain(|task| match task.poll() {
+        self.0.retain(|file| match file.task.poll() {
             Poll::Running => true,
             Poll::Done(event) => {
                 events.push(event);
@@ -69,37 +121,35 @@ impl FileTasks {
         paths: Vec<PathBuf>,
         event: impl FnOnce(Vec<ReadFile>) -> FileEvent + Send + 'static,
     ) {
-        self.0.push(Task::spawn(ctx, move || {
+        self.start(ctx, move || {
             event(paths.iter().map(|path| read_file(path)).collect())
-        }));
+        });
     }
 
     pub fn open(&mut self, ctx: &Context, frame: &Frame, side: Side) {
         let title = format!("Open the {} document", side.name());
         let picked = json_dialog(frame, &title).pick_file();
-        self.0
-            .push(Task::spawn(ctx, move || match pollster::block_on(picked) {
-                Some(file) => FileEvent::Opened(side, read_file(file.path())),
-                None => FileEvent::Cancelled,
-            }));
+        self.start(ctx, move || match pollster::block_on(picked) {
+            Some(file) => FileEvent::Opened(side, read_file(file.path())),
+            None => FileEvent::Cancelled,
+        });
     }
 
     pub fn open_targets(&mut self, ctx: &Context, frame: &Frame) {
         let picked = json_dialog(frame, "Add files to compare").pick_files();
-        self.0.push(Task::spawn(ctx, move || {
+        self.start(ctx, move || {
             let files = pollster::block_on(picked).unwrap_or_default();
             FileEvent::Targets(files.iter().map(|file| read_file(file.path())).collect())
-        }));
+        });
     }
 
     pub fn pick_large(&mut self, ctx: &Context, frame: &Frame, side: Side) {
         let title = format!("Choose the {} file", side.name());
         let picked = json_dialog(frame, &title).pick_file();
-        self.0
-            .push(Task::spawn(ctx, move || match pollster::block_on(picked) {
-                Some(file) => FileEvent::LargePicked(side, file.path().to_path_buf()),
-                None => FileEvent::Cancelled,
-            }));
+        self.start(ctx, move || match pollster::block_on(picked) {
+            Some(file) => FileEvent::LargePicked(side, file.path().to_path_buf()),
+            None => FileEvent::Cancelled,
+        });
     }
 
     /// Ask where to save, then let `write` make the file.
@@ -108,24 +158,25 @@ impl FileTasks {
         ctx: &Context,
         frame: &Frame,
         name: &str,
-        message: String,
+        saved: Saved,
         write: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
     ) {
         let picked = dialog(frame, "Save as").set_file_name(name).save_file();
-        self.0.push(Task::spawn(ctx, move || {
+        self.start_writing(ctx, move |is_writing| {
             let Some(file) = pollster::block_on(picked) else {
-                return FileEvent::Cancelled;
+                return FileEvent::SaveCancelled;
             };
+            is_writing.store(true, Ordering::Relaxed);
             match write(file.path()) {
-                Ok(()) => FileEvent::Saved(message),
+                Ok(()) => FileEvent::Saved(saved),
                 Err(error) => FileEvent::Failed(format!("Couldn't save the file: {error}")),
             }
-        }));
+        });
     }
 }
 
 pub fn write_text(path: &Path, text: &str) -> Result<(), String> {
-    fs::write(path, text).map_err(|error| error.to_string())
+    replace_file(path, |file| file.write_all(text.as_bytes()))
 }
 
 fn dialog(frame: &Frame, title: &str) -> AsyncFileDialog {

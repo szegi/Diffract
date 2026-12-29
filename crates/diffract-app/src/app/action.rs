@@ -56,6 +56,8 @@ pub enum Action {
         text: String,
         message: String,
     },
+    /// The answer to the question about unsaved changes.
+    Close(CloseChoice),
     /// Show a message.
     Tell(String),
     /// The Undo button of the message on screen.
@@ -73,6 +75,14 @@ pub enum DocumentAction {
     Minify,
     Sort,
     Clear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseChoice {
+    Save,
+    Discard,
+    /// Keep the window open.
+    Cancel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

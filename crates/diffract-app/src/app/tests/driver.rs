@@ -62,6 +62,7 @@ impl Driver {
     fn is_idle(&self) -> bool {
         let app = self.harness.state();
         app.comparer.is_idle()
+            && app.rewriter.is_idle()
             && app.files.is_idle()
             && !app.table.is_loading()
             && !app.many.is_loading()
