@@ -96,7 +96,7 @@ You need [Rust](https://rustup.rs). Then:
 cargo run --release
 ```
 
-On Windows you can double-click `build-windows.cmd` to get the program and its installers. [Building](docs/BUILDING.md) has the details, the tests and the project layout.
+On Windows you can double-click `build-windows.cmd` to get the program and its installers. [Building](docs/BUILDING.md) has the details and the tests. [Architecture](docs/ARCHITECTURE.md) explains how the code works, with diagrams.
 
 Diffract is written in Rust, window included: the interface uses [egui](https://github.com/emilk/egui) and draws itself, without a browser engine. The comparison engine has no dependencies.
 

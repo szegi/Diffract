@@ -90,9 +90,4 @@ crates/diffract-app/src/    desktop app
 
 ## How it works
 
-1. Both texts are parsed into trees. Every node knows where it is in the source, so the editors can select it exactly.
-2. The trees are compared with the chosen options. Arrays are compared with a Myers diff over item hashes, or matched by key or similarity when order is ignored. Items that were removed in one place and added in another are then recognised as moves.
-3. Both documents are printed in the same layout. The right side follows the left side's property order when order is ignored, so the two line up.
-4. The app draws only the rows in view. Comparisons, files and dialogs run in the background, and views never change anything themselves: they ask for an `Action`, and `app/apply.rs` carries it out.
-
-Large-file mode reads each file once and keeps only a key, a position and a fingerprint per record. These are sorted in batches of limited size and written to temporary files, then merged and joined by key. Only records whose fingerprints differ are read again and compared.
+[Architecture](ARCHITECTURE.md) explains it with diagrams: the life of a frame, a comparison step by step, large files, and where to start for common changes.

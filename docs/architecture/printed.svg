@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" role="img" aria-label="All lines of a printed document share one string">
+<title>All lines of a printed document share one string</title><defs><marker id="a0" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#8a93a8"/></marker><marker id="a1" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#9aa8ff"/></marker><marker id="a2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#56c9a0"/></marker><marker id="a3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#ef7b8a"/></marker><marker id="a4" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#e6b45a"/></marker><marker id="a5" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#6cb6f5"/></marker></defs>
+<rect width="900" height="300" rx="12" fill="#171c26"/>
+<text x="24" y="32" fill="#9aa8ff" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="start" font-weight="600" xml:space="preserve">Printed.text</text>
+<text x="140" y="32" fill="#8a93a8" font-size="12" font-family="system-ui,'Segoe UI',Helvetica,Arial,sans-serif" text-anchor="start" xml:space="preserve">one String for the whole document</text>
+<rect x="24" y="44" width="42" height="36" rx="4" fill="#8a93a8" fill-opacity="0.18" stroke="#8a93a8"/>
+<text x="45" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">{</text>
+<text x="45" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">0</text>
+<rect x="69" y="44" width="42" height="36" rx="4" fill="#171c26" fill-opacity="1" stroke="#8a93a8"/>
+<text x="90" y="67" fill="#8a93a8" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">\n</text>
+<text x="90" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">1</text>
+<rect x="114" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="135" y="67" fill="#8a93a8" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">·</text>
+<text x="135" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">2</text>
+<rect x="159" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="180" y="67" fill="#8a93a8" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">·</text>
+<text x="180" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">3</text>
+<rect x="204" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="225" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">&quot;</text>
+<text x="225" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">4</text>
+<rect x="249" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="270" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">p</text>
+<text x="270" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">5</text>
+<rect x="294" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="315" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">r</text>
+<text x="315" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">6</text>
+<rect x="339" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="360" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">i</text>
+<text x="360" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">7</text>
+<rect x="384" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="405" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">c</text>
+<text x="405" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">8</text>
+<rect x="429" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="450" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">e</text>
+<text x="450" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">9</text>
+<rect x="474" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="495" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">&quot;</text>
+<text x="495" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">10</text>
+<rect x="519" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="540" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">:</text>
+<text x="540" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">11</text>
+<rect x="564" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="585" y="67" fill="#8a93a8" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">·</text>
+<text x="585" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">12</text>
+<rect x="609" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="630" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">1</text>
+<text x="630" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">13</text>
+<rect x="654" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="675" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">8</text>
+<text x="675" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">14</text>
+<rect x="699" y="44" width="42" height="36" rx="4" fill="#e6b45a" fill-opacity="0.18" stroke="#e6b45a"/>
+<text x="720" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">9</text>
+<text x="720" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">15</text>
+<rect x="744" y="44" width="42" height="36" rx="4" fill="#171c26" fill-opacity="1" stroke="#e6b45a"/>
+<text x="765" y="67" fill="#8a93a8" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">\n</text>
+<text x="765" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">16</text>
+<rect x="789" y="44" width="42" height="36" rx="4" fill="#8a93a8" fill-opacity="0.18" stroke="#8a93a8"/>
+<text x="810" y="67" fill="#d8deea" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">}</text>
+<text x="810" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">17</text>
+<rect x="834" y="44" width="42" height="36" rx="4" fill="#171c26" fill-opacity="1" stroke="#8a93a8"/>
+<text x="855" y="67" fill="#8a93a8" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">\n</text>
+<text x="855" y="96" fill="#8a93a8" font-size="10" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="middle" xml:space="preserve">18</text>
+<text x="24" y="206" fill="#9aa8ff" font-size="14" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="start" font-weight="600" xml:space="preserve">Printed.lines</text>
+<text x="150" y="206" fill="#8a93a8" font-size="12" font-family="system-ui,'Segoe UI',Helvetica,Arial,sans-serif" text-anchor="start" xml:space="preserve">a small StoredLine for each line; it starts one byte after the line before it ended</text>
+<rect x="24" y="222" width="268" height="58" rx="5" fill="#1d2330" fill-opacity="1" stroke="#2f3749"/>
+<text x="38" y="245" fill="#d8deea" font-size="13" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="start" xml:space="preserve">lines[0]  end: 1</text>
+<text x="38" y="267" fill="#8a93a8" font-size="13" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="start" xml:space="preserve">owner: Nobody</text>
+<path d="M28 222 L28 214 L12 214 L12 150 L90 150 L90 104" fill="none" stroke="#9aa8ff" stroke-width="1.2" marker-end="url(#a1)"/>
+<rect x="316" y="222" width="268" height="58" rx="5" fill="#1d2330" fill-opacity="1" stroke="#2f3749"/>
+<text x="330" y="245" fill="#d8deea" font-size="13" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="start" xml:space="preserve">lines[1]  end: 16</text>
+<text x="330" y="267" fill="#e6b45a" font-size="13" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="start" xml:space="preserve">owner: Change(0)</text>
+<path d="M570 222 L570 214 L592 214 L592 130 L765 130 L765 104" fill="none" stroke="#9aa8ff" stroke-width="1.2" marker-end="url(#a1)"/>
+<rect x="608" y="222" width="268" height="58" rx="5" fill="#1d2330" fill-opacity="1" stroke="#2f3749"/>
+<text x="622" y="245" fill="#d8deea" font-size="13" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="start" xml:space="preserve">lines[2]  end: 18</text>
+<text x="622" y="267" fill="#8a93a8" font-size="13" font-family="ui-monospace,Consolas,Menlo,monospace" text-anchor="start" xml:space="preserve">owner: Nobody</text>
+<path d="M862 222 L862 214 L884 214 L884 150 L855 150 L855 104" fill="none" stroke="#9aa8ff" stroke-width="1.2" marker-end="url(#a1)"/>
+</svg>
