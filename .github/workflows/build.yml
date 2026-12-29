@@ -77,6 +77,15 @@ jobs:
           done
           mkdir -p target/release
           lipo -create -output target/release/diffract target/{aarch64,x86_64}-apple-darwin/release/diffract
+      # cargo-packager downloads this file itself, but not executable for
+      # everybody, and appimagetool refuses that. It keeps one that is there.
+      - name: Prepare AppRun for the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          tools=~/.cache/.cargo-packager/AppImage
+          mkdir -p "$tools"
+          curl -fsSL -o "$tools/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          chmod 755 "$tools/AppRun-x86_64"
       - name: Make the installers
         shell: bash
         run: cargo packager --release -p diffract --formats ${{ matrix.formats }}
