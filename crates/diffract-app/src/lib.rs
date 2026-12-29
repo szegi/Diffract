@@ -69,8 +69,8 @@ fn graphics() -> WgpuConfiguration {
 }
 
 /// The Wayland server that shows Linux windows on Windows (WSLg) keeps drawing
-/// the old frame of a window that was maximized, and new windows open too
-/// small. With X11 it draws the frames itself, and both are right.
+/// the old frame of a window that was maximized. With X11 it draws the frames
+/// itself and leaves nothing behind.
 ///
 /// The variables are removed because the window and the clipboard both look at
 /// them. That is only safe before other threads start.
