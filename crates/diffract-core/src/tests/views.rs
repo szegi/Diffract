@@ -190,3 +190,15 @@ fn repeated_differences_form_groups() {
     };
     assert!(s.table(&nowhere).is_none());
 }
+
+#[test]
+fn a_property_named_like_an_array_does_not_confuse_groups() {
+    let list = |value: u32| {
+        let item = format!(r#"{{"x[*]\"y":{value}}}"#);
+        format!(r#"{{"items":[{item},{item},{item}]}}"#)
+    };
+    let s = session(&list(1), &list(2), &opts());
+    let group = s.groups.get(s.groups.of(0).unwrap());
+    assert_eq!(group.items.left, 3);
+    assert_eq!(group.container(), "items[*]");
+}

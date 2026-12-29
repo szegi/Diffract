@@ -175,3 +175,27 @@ fn lists_arrays() {
     assert_eq!(paths, vec!["a", "b.c"]);
     assert_eq!((a[0].left, a[0].right), (Some(1), Some(3)));
 }
+
+#[test]
+fn an_empty_list_in_a_shifted_item_keeps_its_partner() {
+    let left = r#"{"orders":[{"id":1,"lines":[]},{"id":2,"lines":[]}]}"#;
+    let right = r#"{"orders":[{"id":9,"lines":[{"a":1},{"a":2}]},{"id":1,"lines":[]},{"id":2,"lines":[]}]}"#;
+    let session = crate::compare(left, right, &Options::default())
+        .session
+        .unwrap();
+    let lists = session.arrays();
+    assert_eq!(lists.len(), 2);
+    for list in lists {
+        let table = session.table(&list.id()).unwrap();
+        assert_eq!(table.rows.len(), list.right.unwrap());
+    }
+}
+
+#[test]
+fn long_texts_sort_like_short_ones() {
+    let item = |text: &str| format!(r#"{{"t":"{text}"}}"#);
+    let texts = ["bbb".into(), "z".repeat(200), "aaa".into(), "m".repeat(200)];
+    let list = format!("[{}]", texts.map(|t: String| item(&t)).join(","));
+    let table = table_for(&list, &list, &Options::default(), "");
+    assert_eq!(sorted(&table, 0, false), [2, 0, 3, 1]);
+}

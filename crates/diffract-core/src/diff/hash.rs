@@ -27,11 +27,14 @@ pub(super) fn hash_str(s: &str) -> u64 {
     hash_bytes(s.as_bytes())
 }
 
+/// Stands for an ignored item: it equals anything at the same spot.
+pub(super) const IGNORED: u64 = 0xDEAD;
+
 impl<'o> Cmp<'o> {
     /// Nodes that are equal under the options have the same hash. (With a
     /// number tolerance all numbers share one hash.)
     pub fn hash<'a>(&self, n: &'a Node, segs: &mut Vec<Seg<'a>>) -> u64 {
-        self.hash_with(n, segs, self.o.number_tolerance <= 0.0)
+        self.hash_with(n, segs, !self.has_tolerance())
     }
 
     pub(super) fn hash_with<'a>(&self, n: &'a Node, segs: &mut Vec<Seg<'a>>, exact: bool) -> u64 {

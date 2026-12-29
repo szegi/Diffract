@@ -86,3 +86,38 @@ fn large_dissimilar_documents_stay_fast() {
     run(&keys("key"), &keys("kex"), &opts());
     assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
 }
+
+#[test]
+#[ignore = "measures time"]
+fn tolerance_timing() {
+    let list = |shift: f64, first: &str, last: &str, count: u32| {
+        let numbers = (0..count).map(|n| (f64::from(n) * 1.5 + shift).to_string());
+        format!("[{first}{}{last}]", numbers.collect::<Vec<_>>().join(","))
+    };
+    let o = Options {
+        number_tolerance: 0.01,
+        ..opts()
+    };
+    for count in [2_000, 100_000] {
+        let (a, b) = (
+            list(0.0, "", "", count),
+            list(0.001, "-9,", ",-8,-7", count),
+        );
+        let t = std::time::Instant::now();
+        let c = run(&a, &b, &o);
+        eprintln!(
+            "{count} numbers: {:?}, {} changes",
+            t.elapsed(),
+            c.changes.len()
+        );
+    }
+    // Nothing in common: the slowest case.
+    let (a, b) = (list(0.0, "", "", 20_000), list(1e6, "", "", 20_000));
+    let t = std::time::Instant::now();
+    let c = run(&a, &b, &o);
+    eprintln!(
+        "different numbers: {:?}, {} changes",
+        t.elapsed(),
+        c.changes.len()
+    );
+}

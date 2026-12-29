@@ -67,6 +67,24 @@ pub struct Decimal {
 }
 
 impl Number {
+    /// The exact value of a whole number with up to 37 digits.
+    pub fn integer(&self) -> Option<i128> {
+        let Decimal {
+            negative,
+            digits,
+            exp,
+        } = self.decimal();
+        let zeros = u32::try_from(exp).ok()?;
+        if digits.len() + zeros as usize > 37 {
+            return None;
+        }
+        let value = digits
+            .iter()
+            .fold(0, |value, digit| value * 10 + i128::from(digit - b'0'));
+        let value = value * 10i128.pow(zeros);
+        Some(if negative { -value } else { value })
+    }
+
     pub fn decimal(&self) -> Decimal {
         let b = self.raw.as_bytes();
         let negative = b.first() == Some(&b'-');

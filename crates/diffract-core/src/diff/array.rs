@@ -2,13 +2,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::hash::mix;
+use super::hash::IGNORED;
 use super::similar::{ids, ids_allow, same_keys, Sig, ALIKE, ALL_PAIRS};
 use super::walk::Walk;
 use super::PatchOp;
 use crate::json::{raw_json, Node, Value};
 use crate::path::Seg;
-use crate::seqdiff::{self, Op};
+use crate::seqdiff::Op;
 
 /// An array item reported as removed or added.
 #[derive(Clone, Copy)]
@@ -25,6 +25,9 @@ pub(super) struct Arrays<'a> {
     pub(super) right: &'a [Node],
     pub(super) left_hashes: Vec<u64>,
     pub(super) right_hashes: Vec<u64>,
+    /// With a number tolerance: hashes that leave numbers out, so that equal
+    /// items always have the same one.
+    pub(super) loose_hashes: Option<(Vec<u64>, Vec<u64>)>,
     pub(super) removed: Vec<Reported>,
     pub(super) added: Vec<Reported>,
     /// Position in the array as the patch is applied.
@@ -124,7 +127,7 @@ impl Successors {
 }
 
 /// The run of deletions and insertions that starts at `ops[*k]`.
-fn next_block(ops: &[Op], k: &mut usize) -> (Vec<usize>, Vec<usize>) {
+pub(super) fn next_block(ops: &[Op], k: &mut usize) -> (Vec<usize>, Vec<usize>) {
     let (mut deleted, mut inserted) = (Vec::new(), Vec::new());
     while let Some(op) = ops.get(*k) {
         match op {
@@ -141,7 +144,8 @@ impl<'a, 'o> Walk<'a, 'o> {
     pub(super) fn array(&mut self, la: &'a [Node], ra: &'a [Node]) {
         if self.lpath != self.rpath {
             let objects = |v: &[Node]| v.iter().any(|n| matches!(n.value, Value::Object(_)));
-            if objects(la) || objects(ra) {
+            // An empty one may be the other half of a list of objects.
+            if objects(la) || objects(ra) || la.is_empty() || ra.is_empty() {
                 let (from, to) = (self.lpath.clone(), self.rpath.clone());
                 self.array_paths.insert(from, to);
             }
@@ -158,7 +162,12 @@ impl<'a, 'o> Walk<'a, 'o> {
         }
     }
 
+    /// Hashes that are the same for items that are equal under the options.
     pub(super) fn hashes(&self, items: &'a [Node], segs: &[Seg<'a>]) -> Vec<u64> {
+        self.hashes_with(items, segs, !self.cmp.has_tolerance())
+    }
+
+    fn hashes_with(&self, items: &'a [Node], segs: &[Seg<'a>], exact: bool) -> Vec<u64> {
         let mut s = segs.to_vec();
         items
             .iter()
@@ -167,9 +176,9 @@ impl<'a, 'o> Walk<'a, 'o> {
                 s.push(Seg::Index(i));
                 let h = if !self.cmp.ign.is_empty() && self.cmp.ignored(&s) {
                     // Ignored items compare equal to anything at the same spot.
-                    mix(0xDEAD)
+                    IGNORED
                 } else {
-                    self.cmp.hash(n, &mut s)
+                    self.cmp.hash_with(n, &mut s, exact)
                 };
                 s.pop();
                 h
@@ -179,8 +188,12 @@ impl<'a, 'o> Walk<'a, 'o> {
 
     fn array_ordered(&mut self, left: &'a [Node], right: &'a [Node]) {
         let mut arrays = Arrays {
-            left_hashes: self.hashes(left, &self.ls),
-            right_hashes: self.hashes(right, &self.rs),
+            left_hashes: self.hashes_with(left, &self.ls, true),
+            right_hashes: self.hashes_with(right, &self.rs, true),
+            loose_hashes: self
+                .cmp
+                .has_tolerance()
+                .then(|| (self.hashes(left, &self.ls), self.hashes(right, &self.rs))),
             left,
             right,
             removed: Vec::new(),
@@ -189,7 +202,7 @@ impl<'a, 'o> Walk<'a, 'o> {
             hash_sets: None,
         };
         let first_change = self.changes.len();
-        let ops = seqdiff::diff(&arrays.left_hashes, &arrays.right_hashes);
+        let ops = self.align(&arrays);
         let mut k = 0;
         while k < ops.len() {
             if let Op::Equal(i, j) = ops[k] {

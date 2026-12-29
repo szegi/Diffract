@@ -15,6 +15,7 @@ mod object;
 mod options;
 mod renames;
 mod similar;
+mod tolerant;
 mod unordered;
 mod walk;
 

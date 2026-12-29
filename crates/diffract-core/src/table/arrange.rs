@@ -7,6 +7,10 @@ use super::{RowStatus, Table};
 use crate::json::{Node, Value};
 
 fn unquote(s: &str) -> Cow<'_, str> {
+    // A long string is cut, and then has no quote at the end.
+    if let Some(start) = s.strip_prefix('"').and_then(|s| s.strip_suffix('…')) {
+        return Cow::Borrowed(start);
+    }
     if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
         match crate::json::parse(s, Default::default()) {
             Ok(Node {

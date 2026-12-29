@@ -326,7 +326,7 @@ Arrays are the interesting part, because an item has no name that says which one
 
 ![Pairing the items of two arrays](architecture/array.svg)
 
-1. [`seqdiff.rs`](../crates/diffract-core/src/seqdiff.rs) compares the lists of hashes with Myers' algorithm. For inputs that are very large and very different it first splits them at items that occur once on each side.
+1. [`seqdiff.rs`](../crates/diffract-core/src/seqdiff.rs) compares the lists of hashes with Myers' algorithm. For inputs that are very large and very different it first splits them at items that occur once on each side. With a number tolerance hashes cannot tell which numbers are close enough, so [`tolerant.rs`](../crates/diffract-core/src/diff/tolerant.rs) runs the same algorithm on the items themselves.
 2. What was deleted and inserted at the same place is paired when it looks like the same item. Scalars pair with scalars and arrays with arrays, in order. For objects [`similar.rs`](../crates/diffract-core/src/diff/similar.rs) decides: the same identifier (`id`, `uuid`, `sku` and so on) or half of the properties in common. An item whose identifier exists elsewhere on the other side is never paired with a different one. One object replaced by one with the same property names counts as edited too, unless it has an identifier or occurs elsewhere.
 3. An item removed in one place and added in another becomes one `Moved` change.
 4. The rest is `Removed` or `Added`.

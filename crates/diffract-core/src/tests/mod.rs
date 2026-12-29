@@ -9,6 +9,7 @@ mod comparing;
 mod patches;
 mod speed;
 mod texts;
+mod tolerance;
 mod views;
 
 use patches::assert_patch_roundtrip;

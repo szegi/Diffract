@@ -3,10 +3,11 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::diff::{self, Change, ChangeKind, Cmp, KindCounts, Options};
-use crate::json::Node;
-use crate::path::{parse_display, OwnedSeg};
+use crate::json::{compact, Node};
+use crate::path::{find, parse_display, OwnedSeg};
 use crate::{decode, parse, sort};
 
 const MAX_ROWS: usize = 20_000;
@@ -24,6 +25,8 @@ pub struct Cell {
     pub kind: ChangeKind,
     /// What the target has instead; `None` when the value was removed.
     pub text: Option<String>,
+    /// Tells values apart whose `text` had to be cut short.
+    pub full: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -57,7 +60,7 @@ pub fn compare_many(baseline: &str, targets: &[Target], opts: &Options) -> Resul
             let document = read(&target.text, opts)?;
             let changes = diff::diff(&baseline, &document, &cmp).changes;
             for change in &changes {
-                rows.add(index, change);
+                rows.add(index, change, fingerprint(change, &document));
             }
             Ok(KindCounts::of(&changes))
         })
@@ -101,7 +104,7 @@ impl Rows {
         }
     }
 
-    fn add(&mut self, target: usize, change: &Change) {
+    fn add(&mut self, target: usize, change: &Change, full: Option<u64>) {
         let added = change.kind == ChangeKind::Added;
         let Some(row) = self.row_for(added, change.path()) else {
             self.truncated = true;
@@ -116,11 +119,13 @@ impl Rows {
                 *cell = Some(Cell {
                     kind: change.kind,
                     text,
+                    full,
                 });
             }
             // Several changes on one path (moved and reordered, say) share
             // the cell.
             Some(cell) => {
+                cell.full = cell.full.or(full);
                 let more = text.unwrap_or_default();
                 cell.text = Some(match cell.text.take() {
                     Some(first) => format!("{first}; {more}"),
@@ -149,6 +154,15 @@ impl Rows {
         };
         Some(&mut self.rows[index])
     }
+}
+
+/// Of the whole new value, when the change holds only a part of it.
+fn fingerprint(change: &Change, document: &Node) -> Option<u64> {
+    let is_cut = change.right_value.as_ref()?.contains('…');
+    let path = change.right_path.as_deref().filter(|_| is_cut)?;
+    let mut hasher = DefaultHasher::new();
+    compact(find(document, path)?, usize::MAX).hash(&mut hasher);
+    Some(hasher.finish())
 }
 
 /// What a target has instead of the baseline's value.
@@ -204,6 +218,7 @@ mod tests {
         Some(Cell {
             kind,
             text: Some(text.into()),
+            full: None,
         })
     }
 

@@ -9,6 +9,9 @@ use super::walk::Walk;
 use super::{Change, ChangeKind};
 use crate::path::Seg;
 
+/// How many items with the same hash are looked at for each removed one.
+const MOST_CANDIDATES: usize = 100;
+
 /// A removed and an added item that are one item in two places.
 struct Move {
     removed: Reported,
@@ -40,17 +43,22 @@ impl<'a, 'o> Walk<'a, 'o> {
     /// Items that moved without an edit, and the removed items that did not.
     fn exact_moves(&self, arrays: &Arrays<'a>) -> (Vec<Move>, Vec<Reported>) {
         let mut waiting: HashMap<u64, VecDeque<Reported>> = HashMap::new();
+        let (left_hashes, right_hashes) = match &arrays.loose_hashes {
+            Some((left, right)) => (left, right),
+            None => (&arrays.left_hashes, &arrays.right_hashes),
+        };
         for &added in &arrays.added {
-            let hash = arrays.right_hashes[added.item];
+            let hash = right_hashes[added.item];
             waiting.entry(hash).or_default().push_back(added);
         }
         let (mut moves, mut unmatched) = (Vec::new(), Vec::new());
         for &removed in &arrays.removed {
-            let same_hash = waiting.get_mut(&arrays.left_hashes[removed.item]);
+            let same_hash = waiting.get_mut(&left_hashes[removed.item]);
             let added = same_hash.and_then(|queue| {
-                let added = *queue.front()?;
-                self.same_item(arrays, removed.item, added.item)
-                    .then(|| queue.pop_front())?
+                let mut candidates = queue.iter().take(MOST_CANDIDATES);
+                let at =
+                    candidates.position(|added| self.same_item(arrays, removed.item, added.item));
+                queue.remove(at?)
             });
             match added {
                 Some(added) => moves.push(Move {

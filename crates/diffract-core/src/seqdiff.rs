@@ -17,6 +17,12 @@ pub fn diff(a: &[u64], b: &[u64]) -> Vec<Op> {
     out
 }
 
+/// Compare `n` with `m` items, asking for each pair whether they are equal.
+/// `None` when they differ in too many places for that.
+pub fn diff_by(n: usize, m: usize, are_equal: impl FnMut(usize, usize) -> bool) -> Option<Vec<Op>> {
+    myers_by(n, m, MYERS_MAX_D, are_equal)
+}
+
 fn diff_rec(a: &[u64], b: &[u64], ao: usize, bo: usize, out: &mut Vec<Op>, depth: usize) {
     // Common prefix.
     let mut pre = 0;
@@ -73,8 +79,17 @@ fn diff_rec(a: &[u64], b: &[u64], ao: usize, bo: usize, out: &mut Vec<Op>, depth
 
 /// Classic greedy Myers. Returns `None` if the edit distance exceeds `max_d`.
 fn myers(a: &[u64], b: &[u64], max_d: usize) -> Option<Vec<Op>> {
-    let n = a.len() as i64;
-    let m = b.len() as i64;
+    myers_by(a.len(), b.len(), max_d, |i, j| a[i] == b[j])
+}
+
+/// The same for `n` and `m` items that cannot be compared by their hashes.
+fn myers_by(
+    n: usize,
+    m: usize,
+    max_d: usize,
+    mut are_equal: impl FnMut(usize, usize) -> bool,
+) -> Option<Vec<Op>> {
+    let (n, m) = (n as i64, m as i64);
     let max = (n + m) as usize;
     let limit = max.min(max_d);
     let offset = max as i64 + 1;
@@ -94,7 +109,7 @@ fn myers(a: &[u64], b: &[u64], max_d: usize) -> Option<Vec<Op>> {
                 v[idx - 1] + 1
             };
             let mut y = x - k;
-            while x < n && y < m && a[x as usize] == b[y as usize] {
+            while x < n && y < m && are_equal(x as usize, y as usize) {
                 x += 1;
                 y += 1;
             }

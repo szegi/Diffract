@@ -100,7 +100,18 @@ impl Groups {
 
 /// `items[*].lines[*].price` is about the items of `items[*].lines[*]`.
 fn container(path: &str) -> Option<&str> {
-    path.rfind("[*]").map(|at| &path[..at + 3])
+    // Not a "[*]" inside the name of a property, which is in quotes.
+    let (mut end, mut is_quoted, mut is_escaped) = (None, false, false);
+    for (at, c) in path.char_indices() {
+        match c {
+            _ if is_escaped => is_escaped = false,
+            '\\' if is_quoted => is_escaped = true,
+            '"' => is_quoted = !is_quoted,
+            '[' if !is_quoted && path[at..].starts_with("[*]") => end = Some(at + 3),
+            _ => {}
+        }
+    }
+    end.map(|end| &path[..end])
 }
 
 fn count_items(groups: &mut [Group], trees: &Sides<Node>) {

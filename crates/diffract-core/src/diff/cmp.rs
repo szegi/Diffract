@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use super::members::Members;
 use super::Options;
-use crate::json::{compact, Node, Value};
+use crate::json::{compact, Node, Number, Value};
 use crate::path::{IgnoreSet, Seg};
 
 /// Preview length for values shown in the change list.
@@ -94,16 +94,23 @@ impl<'o> Cmp<'o> {
         }
     }
 
-    fn num_eq(&self, a: &crate::json::Number, b: &crate::json::Number) -> bool {
+    pub(super) fn has_tolerance(&self) -> bool {
+        self.o.number_tolerance > 0.0
+    }
+
+    fn num_eq(&self, a: &Number, b: &Number) -> bool {
         if a.same(b) {
             return true;
         }
-        if self.o.number_tolerance > 0.0 && a.value.is_finite() && b.value.is_finite() {
-            (a.value - b.value).abs()
-                <= self.o.number_tolerance + f64::EPSILON * a.value.abs().max(b.value.abs())
-        } else {
-            false
+        if !self.has_tolerance() || !a.value.is_finite() || !b.value.is_finite() {
+            return false;
         }
+        if let (Some(a), Some(b)) = (a.integer(), b.integer()) {
+            return (a - b).unsigned_abs() as f64 <= self.o.number_tolerance;
+        }
+        // 1.01 - 1.0 is a little more than 0.01 in binary.
+        let rounding = f64::EPSILON * a.value.abs().max(b.value.abs());
+        (a.value - b.value).abs() <= self.o.number_tolerance + rounding
     }
 
     pub fn equal<'a, 'b>(
