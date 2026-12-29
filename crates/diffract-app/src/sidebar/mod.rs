@@ -39,6 +39,11 @@ impl Sidebar {
         self.reveal = Some(change);
     }
 
+    /// Differences have other numbers in a new comparison.
+    pub fn forget_changes(&mut self) {
+        self.reveal = None;
+    }
+
     pub fn show(&mut self, ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
         let p = palette(ui);
         let area = ui.available_rect_before_wrap();

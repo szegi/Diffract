@@ -90,6 +90,8 @@ impl From<&TableArray> for ArrayId {
 pub struct SettingsFile {
     path: PathBuf,
     saved: Settings,
+    /// Not when an unreadable file is still there: saving would replace it.
+    can_save: bool,
 }
 
 impl SettingsFile {
@@ -100,6 +102,7 @@ impl SettingsFile {
     /// Read the settings. A file that cannot be understood is kept under
     /// another name, and the message says so.
     pub fn load(path: PathBuf) -> (SettingsFile, Option<String>) {
+        let mut can_save = true;
         let (saved, problem) = match read(&path) {
             Ok(settings) => (settings, None),
             Err(error) => {
@@ -108,12 +111,20 @@ impl SettingsFile {
                         "The settings could not be read ({error}), so the defaults are used. The old file is kept as {}",
                         kept.display()
                     ),
-                    Err(_) => format!("The settings could not be read: {error}"),
+                    Err(_) => {
+                        can_save = false;
+                        format!("The settings could not be read ({error}), so the defaults are used, and changes will not be saved")
+                    }
                 };
                 (Settings::default(), Some(message))
             }
         };
-        (SettingsFile { path, saved }, problem)
+        let file = SettingsFile {
+            path,
+            saved,
+            can_save,
+        };
+        (file, problem)
     }
 
     pub fn settings(&self) -> &Settings {
@@ -122,7 +133,7 @@ impl SettingsFile {
 
     /// Write the settings if they changed.
     pub fn save(&mut self, settings: &Settings) -> io::Result<()> {
-        if *settings == self.saved {
+        if !self.can_save || *settings == self.saved {
             return Ok(());
         }
         // Whatever happens, don't try again until something changes.
@@ -190,6 +201,28 @@ mod tests {
         assert!(problem.unwrap().contains("unreadable-1.json"));
         let kept = path.with_extension("unreadable-1.json");
         assert_eq!(fs::read_to_string(kept).unwrap(), "{ not json");
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// Another program may have the file open just now.
+    #[cfg(windows)]
+    #[test]
+    fn settings_that_are_in_use_are_not_replaced() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = temp_file("in-use");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, r#"{"record_key":"sku"}"#).unwrap();
+        let in_use = fs::OpenOptions::new().read(true).share_mode(0).open(&path);
+        let (mut file, problem) = SettingsFile::load(path.clone());
+        drop(in_use);
+        assert!(problem.unwrap().contains("not be saved"));
+        let changed = Settings {
+            view: View::Table,
+            ..Settings::default()
+        };
+        file.save(&changed).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text, r#"{"record_key":"sku"}"#);
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }

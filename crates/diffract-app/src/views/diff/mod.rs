@@ -53,6 +53,15 @@ impl DiffViews {
         self.reveal = Some(change);
     }
 
+    /// Differences have other numbers in a new comparison. Returns whether
+    /// one was about to be shown.
+    pub fn forget_changes(&mut self) -> bool {
+        self.selection = None;
+        self.menu_line = None;
+        self.flash = None;
+        self.reveal.take().is_some()
+    }
+
     pub fn show(&mut self, ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
         if model.settings.view == View::Inline {
             self.show_inline(ui, model, actions);
@@ -104,10 +113,10 @@ impl DiffViews {
         let Some(line) = self.menu_line.and_then(line) else {
             return;
         };
-        let selected = self.selected_text(model);
         response.context_menu(|ui| {
-            if let Some(text) = selected {
-                if ui.button("Copy selection").clicked() {
+            // The text is only put together when it is wanted: it can be long.
+            if self.has_selection() && ui.button("Copy selection").clicked() {
+                if let Some(text) = self.selected_text(model) {
                     actions.push(Action::Copy {
                         text,
                         message: "Selection copied".into(),

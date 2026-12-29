@@ -31,7 +31,7 @@ impl DiffViews {
             Rect::from_min_max(pos2(area.right() - side_width, area.top()), area.max),
         );
         if let Some(change) = self.take_reveal(ui) {
-            if let Some(row) = session.cmp.change_rows[change] {
+            if let Some(&Some(row)) = session.cmp.change_rows.get(change) {
                 let mut scroll = Scroll::default();
                 scroll.reveal_row(area.height() - HEAD, ROW, row);
                 self.split_y = scroll.y;

@@ -89,6 +89,18 @@ impl TableView {
         }
     }
 
+    /// Differences have other numbers in a new comparison. Returns whether
+    /// one was about to be shown.
+    pub fn forget_changes(&mut self) -> bool {
+        self.reveal.take().is_some()
+    }
+
+    /// Let go of the table, and of the comparison it was made from.
+    pub fn unload(&mut self) {
+        self.loaded = None;
+        self.loading = None;
+    }
+
     pub fn show(&mut self, ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
         let Some(comparison) = model.comparison.as_ref().filter(|c| c.session().is_some()) else {
             return;

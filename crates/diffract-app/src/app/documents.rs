@@ -14,7 +14,8 @@ use crate::model::{Content, Source, View, PASTED};
 
 /// How things were before a whole document was replaced.
 pub(super) struct Before {
-    contents: Sides<Content>,
+    /// Only what was replaced: the other document may be edited since.
+    contents: Sides<Option<Content>>,
     /// Set when the view should go back as well.
     view: Option<View>,
 }
@@ -42,13 +43,17 @@ impl App {
     ) {
         let documents = &self.model.documents;
         let had_text = Side::BOTH.iter().any(|side| !documents[*side].is_blank());
-        let before = Before {
-            contents: Sides::from_fn(|side| documents[side].content()),
-            view: (view == UndoView::Restore).then_some(self.model.settings.view),
-        };
+        let mut contents = Sides::from_fn(|side| Some(documents[side].content()));
+        let view = (view == UndoView::Restore).then_some(self.model.settings.view);
         change(self);
         if had_text {
-            self.before = Some(before);
+            for side in Side::BOTH {
+                let now = Some(self.model.documents[side].content());
+                if contents[side] == now {
+                    contents[side] = None;
+                }
+            }
+            self.before = Some(Before { contents, view });
             self.toasts.show_undoable(message);
         }
     }
@@ -59,8 +64,11 @@ impl App {
             return;
         };
         let Sides { left, right } = before.contents;
-        self.set_document(ctx, Side::Left, left);
-        self.set_document(ctx, Side::Right, right);
+        for (side, content) in [(Side::Left, left), (Side::Right, right)] {
+            if let Some(content) = content {
+                self.set_document(ctx, side, content);
+            }
+        }
         if let Some(view) = before.view {
             self.set_view(view);
         }
@@ -179,6 +187,9 @@ impl App {
     pub(super) fn swap(&mut self, ctx: &Context) {
         let documents = &mut self.model.documents;
         std::mem::swap(&mut documents.left, &mut documents.right);
+        if let Some(Before { contents, .. }) = &mut self.before {
+            std::mem::swap(&mut contents.left, &mut contents.right);
+        }
         self.compare(ctx, Pause::None);
     }
 

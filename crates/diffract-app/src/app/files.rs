@@ -12,7 +12,7 @@ use crate::model::{Content, Source};
 use crate::task::{Poll, Task};
 
 /// Larger files are not loaded: together with their comparison they would
-/// take more than 30 times their size in memory.
+/// take about 20 times their size in memory.
 const MOST_LOADED: u64 = 50 << 20;
 
 pub type ReadFile = Result<Loaded, String>;

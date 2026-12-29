@@ -274,6 +274,7 @@ fn compares_with_several_files_and_opens_one() {
         driver.app().many.add(name, text.into());
     }
     driver.settle();
+    assert!(driver.app().many.has_result());
     driver.shot("many-files");
     driver.act(Action::Many(ManyAction::OpenPair {
         target: 1,
@@ -362,4 +363,66 @@ fn deep_and_wide_documents_do_not_break_the_views() {
     let ctx = driver.harness.ctx.clone();
     driver.app().set_document(&ctx, Side::Left, content);
     driver.settle();
+}
+
+#[test]
+fn a_step_taken_as_a_comparison_finishes_shows_a_difference_that_exists() {
+    for view in [View::Split, View::Inline, View::Table] {
+        let mut driver = Driver::new();
+        let numbers = |from: usize| {
+            let rows: Vec<_> = (0..9).map(|n| format!("{{\"n\":{}}}", n + from)).collect();
+            format!("[{}]", rows.join(","))
+        };
+        driver.set_documents(&numbers(0), &numbers(100));
+        driver.set_view(view);
+        driver.act(Action::Step(-1));
+        let after = driver.app().model.comparison.clone();
+        driver.set_documents("[{\"n\":1}]", "[{\"n\":2}]");
+        let small = driver.app().model.comparison.clone().unwrap();
+        // Back to many differences, with the last one about to be shown.
+        driver.set_documents(&numbers(0), &numbers(100));
+        assert!(after.is_some());
+        let ctx = driver.harness.ctx.clone();
+        let frame = eframe::Frame::_new_kittest();
+        driver.app().apply(&ctx, &frame, Action::Step(-1));
+        driver.app().show_comparison(small);
+        driver.settle();
+        driver.act(Action::Step(1));
+        assert_eq!(driver.app().model.changes.selected(), Some(0));
+    }
+}
+
+#[test]
+fn undo_leaves_the_other_document_alone() {
+    let mut driver = Driver::new();
+    driver.set_documents("[1]", "[2]");
+    driver.act(Action::Document(Side::Left, DocumentAction::Clear));
+    let typed = |app: &mut super::App| app.model.documents.right.editor.rewrite("[2, 3]");
+    typed(driver.app());
+    driver.act(Action::Undo);
+    let documents = &driver.app().model.documents;
+    assert_eq!(documents.left.text(), "[1]");
+    assert_eq!(documents.right.text(), "[2, 3]");
+}
+
+#[test]
+fn undo_follows_documents_that_were_swapped() {
+    let mut driver = Driver::new();
+    driver.set_documents("[1]", "[2]");
+    driver.act(Action::Document(Side::Left, DocumentAction::Clear));
+    driver.act(Action::Swap);
+    driver.act(Action::Undo);
+    let documents = &driver.app().model.documents;
+    assert_eq!(documents.left.text(), "[2]");
+    assert_eq!(documents.right.text(), "[1]");
+}
+
+#[test]
+fn an_old_comparison_is_not_kept_for_a_hidden_table() {
+    let mut driver = with_sample();
+    driver.set_view(View::Table);
+    let old = Arc::downgrade(driver.app().model.comparison.as_ref().unwrap());
+    driver.set_view(View::Split);
+    driver.set_documents("[1]", "[2]");
+    assert!(old.upgrade().is_none());
 }

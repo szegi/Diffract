@@ -30,6 +30,16 @@ pub struct ManyView {
 }
 
 impl ManyView {
+    #[cfg(test)]
+    pub fn is_loading(&self) -> bool {
+        self.task.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn has_result(&self) -> bool {
+        matches!(self.result, Some(Ok(_)))
+    }
+
     pub fn target(&self, index: usize) -> Option<&Target> {
         self.targets.get(index)
     }

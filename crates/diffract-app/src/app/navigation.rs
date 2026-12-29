@@ -84,11 +84,15 @@ impl App {
         let selected = self.model.selected_change();
         let selected = selected.map(|c| (c.path().to_string(), Some(c.kind)));
         let wanted = self.select_after_comparing.take();
-        let is_new = wanted.is_some();
+        let was_stepping = self.diff.forget_changes() | self.table.forget_changes();
+        self.sidebar.forget_changes();
+        if self.model.settings.view != View::Table {
+            self.table.unload();
+        }
+        let must_show = was_stepping || wanted.is_some();
         let wanted = wanted.map(|path| (path, None)).or(selected);
 
         self.model.comparison = Some(comparison);
-        self.diff.clear_selection();
         // A kind that is no longer offered must not keep hiding things.
         if let (Some(kind), Some(session)) = (self.model.changes.kind, self.model.session()) {
             if session.counts.get(kind) == 0 {
@@ -99,7 +103,7 @@ impl App {
         self.model.refresh_changes();
         let found = wanted.and_then(|(path, kind)| self.find_change(&path, kind));
         match found {
-            Some(change) if is_new => self.select_and_show(Some(change)),
+            Some(change) if must_show => self.select_and_show(Some(change)),
             Some(change) => self.model.changes.select(Some(change)),
             None => {
                 for side in Side::BOTH {

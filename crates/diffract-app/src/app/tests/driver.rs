@@ -64,6 +64,7 @@ impl Driver {
         app.comparer.is_idle()
             && app.files.is_idle()
             && !app.table.is_loading()
+            && !app.many.is_loading()
             && !app.large.is_busy()
     }
 

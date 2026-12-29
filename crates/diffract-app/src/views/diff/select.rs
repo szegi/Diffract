@@ -30,8 +30,9 @@ impl Pane {
 
 impl DiffViews {
     /// Line numbers mean something else after a comparison.
-    pub fn clear_selection(&mut self) {
-        self.selection = None;
+    pub(super) fn has_selection(&self) -> bool {
+        self.selection
+            .is_some_and(|(_, selection)| !selection.is_empty())
     }
 
     pub(super) fn selected_part(
