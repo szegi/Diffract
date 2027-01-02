@@ -11,11 +11,12 @@ mod text;
 use std::cmp::Ordering;
 
 pub use dates::parse_date;
-pub use text::{natural_cmp, parse_number};
+pub use text::{exact_number, natural_cmp, parse_number};
 
 use crate::json::{Member, Node, Value};
 use crate::path::{OwnedSeg, Pattern, Seg};
-use key::{key_for, lookup, Key};
+pub(crate) use key::lookup;
+use key::{key_for, Key};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortAs {
@@ -34,7 +35,7 @@ pub enum SortTarget {
     Keys,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SortRule {
     /// Pattern source; empty or `$` means the root.
     pub path: String,
@@ -61,6 +62,19 @@ impl<'r> Compiled<'r> {
 /// Apply `rules` to `root` in place. Returns messages for rules whose path
 /// could not be understood.
 pub fn apply(root: &mut Node, rules: &[SortRule]) -> Vec<String> {
+    let (compiled, errors) = compile(rules);
+    if !compiled.is_empty() {
+        walk(root, &compiled, &mut Vec::new());
+    }
+    errors
+}
+
+/// What [`apply`] would say about the rules.
+pub fn rule_errors(rules: &[SortRule]) -> Vec<String> {
+    compile(rules).1
+}
+
+fn compile(rules: &[SortRule]) -> (Vec<Compiled<'_>>, Vec<String>) {
     let mut errors = Vec::new();
     let mut compiled = Vec::new();
     for rule in rules {
@@ -76,10 +90,7 @@ pub fn apply(root: &mut Node, rules: &[SortRule]) -> Vec<String> {
         };
         compiled.push(Compiled { rule, pattern });
     }
-    if !compiled.is_empty() {
-        walk(root, &compiled, &mut Vec::new());
-    }
-    errors
+    (compiled, errors)
 }
 
 /// The first rule for `path` whose target `is_wanted`.
@@ -95,26 +106,28 @@ fn rule_for<'r>(
     found.map(|c| c.rule)
 }
 
+/// From the inside out, because the order of what is inside an item may
+/// decide where the item goes.
 fn walk(node: &mut Node, rules: &[Compiled], path: &mut Vec<OwnedSeg>) {
     match &mut node.value {
         Value::Array(items) => {
-            if let Some(rule) = rule_for(rules, path, |t| matches!(t, SortTarget::Items { .. })) {
-                sort_items(items, rule);
-            }
             for (i, item) in items.iter_mut().enumerate() {
                 path.push(OwnedSeg::Index(i));
                 walk(item, rules, path);
                 path.pop();
             }
+            if let Some(rule) = rule_for(rules, path, |t| matches!(t, SortTarget::Items { .. })) {
+                sort_items(items, rule);
+            }
         }
         Value::Object(members) => {
-            if let Some(rule) = rule_for(rules, path, |t| *t == SortTarget::Keys) {
-                sort_members(members, rule);
-            }
-            for member in members {
+            for member in members.iter_mut() {
                 path.push(OwnedSeg::Key(member.key.clone()));
                 walk(&mut member.node, rules, path);
                 path.pop();
+            }
+            if let Some(rule) = rule_for(rules, path, |t| *t == SortTarget::Keys) {
+                sort_members(members, rule);
             }
         }
         _ => {}
@@ -131,7 +144,7 @@ fn directed(order: Ordering, descending: bool) -> Ordering {
 
 fn sort_members(members: &mut [Member], rule: &SortRule) {
     let by_number = |a: &str, b: &str| match (parse_number(a), parse_number(b)) {
-        (Some(x), Some(y)) => x.total_cmp(&y),
+        (Some(x), Some(y)) => x.cmp(&y),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
@@ -283,6 +296,33 @@ mod tests {
         assert_eq!(
             sorted(src, &[items("o[*].l", None, SortAs::Number, false)]),
             r#"{"o":[{"l":[1,3]},{"l":[0,2]}]}"#
+        );
+    }
+
+    #[test]
+    fn nested_lists_sort_from_the_inside_out() {
+        let rules = [items("**", None, SortAs::Auto, false)];
+        let sorted_first = sorted("[[2,1],[1,3]]", &rules);
+        assert_eq!(sorted_first, "[[1,2],[1,3]]");
+        assert_eq!(sorted("[[3,1],[1,2]]", &rules), sorted_first);
+    }
+
+    #[test]
+    fn large_numbers_and_written_timestamps_sort_by_value() {
+        let by = |sort_as| [items("", None, sort_as, false)];
+        assert_eq!(
+            sorted(
+                "[9007199254740993,9007199254740992,1e400,-1e400]",
+                &by(SortAs::Auto)
+            ),
+            "[-1e400,9007199254740992,9007199254740993,1e400]"
+        );
+        assert_eq!(
+            sorted(
+                r#"["1700000000","2001-01-01","1600000000000"]"#,
+                &by(SortAs::Date)
+            ),
+            r#"["2001-01-01","1600000000000","1700000000"]"#
         );
     }
 

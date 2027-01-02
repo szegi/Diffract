@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::printed::Aligning;
 use super::{Layout, Marks, Owner, Printed};
 use crate::diff::ChangeKind;
@@ -59,6 +61,31 @@ struct Owners {
     own: Owner,
     /// Owner passed on to what is inside it.
     inner: Owner,
+}
+
+/// The last one of each name among the properties of an object, when a name
+/// is repeated.
+fn last_of_repeated<'a>(children: &[(Seg<'a>, &'a Node)]) -> HashMap<&'a str, &'a Node> {
+    let key = |(seg, _): &(Seg<'a>, &'a Node)| match *seg {
+        Seg::Key(key) => Some(key),
+        Seg::Index(_) => None,
+    };
+    let is_known = |at: usize| {
+        let name = key(&children[at]);
+        children[..at].iter().any(|child| key(child) == name)
+    };
+    const FEW: usize = 16;
+    if children.len() <= FEW && !(0..children.len()).any(is_known) {
+        return HashMap::new();
+    }
+    let named = children
+        .iter()
+        .filter_map(|child| Some((key(child)?, child.1)));
+    let last: HashMap<_, _> = named.collect();
+    if last.len() == children.len() {
+        return HashMap::new();
+    }
+    last
 }
 
 /// Aligns every line that holds a scalar, whatever its value.
@@ -145,6 +172,12 @@ impl<'a> Printer<'a, '_> {
         if let (Some(filter), false) = (self.layout.filter, whole) {
             children.retain(|(_, n)| filter.keeps(n));
         }
+        // Of a repeated name only the last one is compared, so no difference
+        // is in the others.
+        let names = match (self.marks, children.first()) {
+            (Some(_), Some((Seg::Key(_), _))) => last_of_repeated(&children),
+            _ => HashMap::new(),
+        };
         let count = children.len();
         for (i, (seg, node)) in children.into_iter().enumerate() {
             let child = Place {
@@ -155,11 +188,18 @@ impl<'a> Printer<'a, '_> {
                 comma: i + 1 < count,
                 depth: place.depth + 1,
             };
+            let is_hidden = child.key.and_then(|key| names.get(key));
+            let is_hidden = is_hidden.is_some_and(|last| !std::ptr::eq(*last, node));
+            let marks = self.marks;
+            if is_hidden {
+                self.marks = None;
+            }
             let whole = whole || self.layout.filter.is_none_or(|f| f.whole(node));
             let parent = self.path.len();
             push_display(&mut self.path, seg);
             self.segs.push(seg);
             self.node(node, child, owners.inner, whole);
+            self.marks = marks;
             self.segs.pop();
             self.path.truncate(parent);
         }

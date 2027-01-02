@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use eframe::egui::{text::LayoutJob, Color32, FontId, Stroke, TextFormat};
 
+use super::bidi::{push, segments, Segment};
 use super::invisible::{special, Special};
 use super::tokens::{tokenize, TokenKind};
 use crate::theme::Palette;
@@ -35,24 +36,25 @@ impl LineLook<'_> {
     /// Invisible characters are replaced by marks, so the result is only for
     /// showing, not for finding positions in the text.
     pub fn job(&self, line: &str) -> LayoutJob {
+        self.job_in_order(line).0
+    }
+
+    /// Also returns which part of the line each section shows.
+    pub(super) fn job_in_order(&self, line: &str) -> (LayoutJob, Vec<Segment>) {
         let end = line.char_indices().nth(MAX_CHARS).map(|(at, _)| at);
         let shown = &line[..end.unwrap_or(line.len())];
         let styles = self.styles(shown);
         let mut job = LayoutJob::default();
-        let mut run = 0;
-        for at in 1..=shown.len() {
-            if at < shown.len() && styles[at] == styles[run] {
-                continue;
-            }
-            self.append(&mut job, &shown[run..at], styles[run]);
-            run = at;
+        let segments = segments(shown, |a, b| styles[a] == styles[b]);
+        for segment in &segments {
+            self.append(&mut job, &segment.text(shown), styles[segment.bytes.start]);
         }
         if let Some(end) = end {
             let more = crate::format::count(line[end..].chars().count());
             let format = self.format(self.palette.token_punctuation);
-            job.append(&format!("  … {more} more characters"), 0.0, format);
+            push(&mut job, &format!("  … {more} more characters"), format);
         }
-        job
+        (job, segments)
     }
 
     /// One style per byte; all bytes of a character get the same.
@@ -104,19 +106,19 @@ impl LineLook<'_> {
         }
         let marks = |mark: &str| mark.repeat(text.chars().count());
         match style.special {
-            None => job.append(text, 0.0, format),
+            None => push(job, text, format),
             Some(Special::Combining) => {
                 format.underline = Stroke::new(1.0, p.accent);
-                job.append(text, 0.0, format);
+                push(job, text, format);
             }
             Some(Special::Space) => {
                 format.color = p.accent;
                 format.background = p.mark(p.accent);
-                job.append(&marks("·"), 0.0, format);
+                push(job, &marks("·"), format);
             }
             Some(Special::ZeroWidth) => {
                 format.color = p.rem;
-                job.append(&marks("|"), 0.0, format);
+                push(job, &marks("|"), format);
             }
         }
     }
@@ -126,22 +128,27 @@ impl LineLook<'_> {
     }
 }
 
-/// Text with syntax colours only, character for character.
-pub fn plain_job(line: &str, palette: &Palette, font: FontId) -> LayoutJob {
+/// Text with syntax colours only, character for character. Also returns which
+/// part of the line each section shows.
+pub fn plain_line(line: &str, palette: &Palette, font: FontId) -> (LayoutJob, Vec<Segment>) {
     let format = |color| TextFormat::simple(font.clone(), color);
+    let tokens = tokenize(line);
+    let token_at = |at: usize| {
+        let after = tokens.partition_point(|(range, _)| range.end <= at);
+        tokens.get(after).filter(|(range, _)| range.start <= at)
+    };
+    let kind_at = |at: usize| token_at(at).map(|(_, kind)| *kind);
+    let segments = segments(line, |a, b| kind_at(a) == kind_at(b));
     let mut job = LayoutJob::default();
-    let mut end = 0;
-    for (range, kind) in tokenize(line) {
-        if range.start > end {
-            job.append(&line[end..range.start], 0.0, format(palette.text));
-        }
-        end = range.end;
-        job.append(&line[range], 0.0, format(token_color(palette, kind)));
+    for segment in &segments {
+        let kind = kind_at(segment.bytes.start);
+        let color = kind.map_or(palette.text, |kind| token_color(palette, kind));
+        push(&mut job, &segment.text(line), format(color));
     }
-    if end < line.len() || line.is_empty() {
-        job.append(&line[end..], 0.0, format(palette.text));
+    if line.is_empty() {
+        job.append("", 0.0, format(palette.text));
     }
-    job
+    (job, segments)
 }
 
 fn token_color(p: &Palette, kind: TokenKind) -> Color32 {
@@ -212,7 +219,10 @@ mod tests {
     fn coloured_text_is_unchanged() {
         for line in ["", "  ", r#"{"a": nope, "b":1} // x"#] {
             let palette = Palette::of_theme(Theme::Light);
-            assert_eq!(plain_job(line, palette, FontId::monospace(12.0)).text, line);
+            assert_eq!(
+                plain_line(line, palette, FontId::monospace(12.0)).0.text,
+                line
+            );
         }
     }
 }

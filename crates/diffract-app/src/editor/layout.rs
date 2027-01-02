@@ -5,10 +5,9 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use eframe::egui::text::{CCursor, CharIndex};
-use eframe::egui::{Galley, Painter, Rangef, Vec2};
+use eframe::egui::{Galley, Painter, Rangef};
 
-use crate::code::{count_chars, nth_char, plain_job};
+use crate::code::{count_chars, index_in_galley, nth_char, plain_line, x_in_galley, Places};
 use crate::theme::{code_font, Palette, CODE_SIZE};
 
 /// Lines with more bytes than this are laid out in part.
@@ -26,6 +25,43 @@ pub(super) struct LinePart {
     /// Where it is in the line.
     pub bytes: Range<usize>,
     pub x: f64,
+    /// For text from right to left.
+    places: Option<Places>,
+}
+
+impl LinePart {
+    /// Where a position is, or the closest end of this part.
+    pub(super) fn x_of(&self, line: &str, at: usize) -> f64 {
+        let text = &line[self.bytes.clone()];
+        let at = at.clamp(self.bytes.start, self.bytes.end) - self.bytes.start;
+        let x = match &self.places {
+            Some(places) => places.x_of(text, at),
+            None => x_in_galley(&self.galley, count_chars(&text[..at])),
+        };
+        self.x + f64::from(x)
+    }
+
+    pub(super) fn byte_at(&self, line: &str, x: f64) -> usize {
+        let text = &line[self.bytes.clone()];
+        let x = (x - self.x) as f32;
+        let at = match &self.places {
+            Some(places) => places.byte_at(text, x),
+            None => nth_char(text, index_in_galley(&self.galley, x)),
+        };
+        self.bytes.start + at
+    }
+
+    /// Where a range of the line is, as far as it is in this part.
+    pub(super) fn spans(&self, line: &str, range: Range<usize>) -> Vec<(f64, f64)> {
+        let Some(places) = &self.places else {
+            return vec![(self.x_of(line, range.start), self.x_of(line, range.end))];
+        };
+        let inside = |at: usize| at.clamp(self.bytes.start, self.bytes.end) - self.bytes.start;
+        let part = inside(range.start)..inside(range.end);
+        let spans = places.spans(&line[self.bytes.clone()], &part).into_iter();
+        let moved = |x: Rangef| (self.x + f64::from(x.min), self.x + f64::from(x.max));
+        spans.map(moved).collect()
+    }
 }
 
 impl<'p> Metrics<'p> {
@@ -51,8 +87,10 @@ impl<'p> Metrics<'p> {
             bytes.end = bytes.start + nth_char(&line[bytes.start..], count);
             x = first as f64 * char_width;
         }
-        let job = plain_job(&line[bytes.clone()], self.palette, code_font(CODE_SIZE));
+        let text = &line[bytes.clone()];
+        let (job, segments) = plain_line(text, self.palette, code_font(CODE_SIZE));
         LinePart {
+            places: Places::find(self.painter, &job, segments),
             galley: self.painter.layout_job(job),
             bytes,
             x,
@@ -63,9 +101,7 @@ impl<'p> Metrics<'p> {
         if line.len() > LONG {
             return count_chars(&line[..at]) as f64 * f64::from(self.char_width);
         }
-        let part = self.part(line, Rangef::EVERYTHING, 0.0);
-        let index = CharIndex(count_chars(&line[..at]));
-        f64::from(part.galley.pos_from_cursor(CCursor::new(index)).left())
+        self.part(line, Rangef::EVERYTHING, 0.0).x_of(line, at)
     }
 
     pub(super) fn byte_at(&self, line: &str, x: f64) -> usize {
@@ -73,8 +109,6 @@ impl<'p> Metrics<'p> {
             let column = (x / f64::from(self.char_width)).round().max(0.0);
             return nth_char(line, column as usize);
         }
-        let part = self.part(line, Rangef::EVERYTHING, 0.0);
-        let cursor = part.galley.cursor_from_pos(Vec2::new(x as f32, 0.0));
-        nth_char(line, cursor.index.0)
+        self.part(line, Rangef::EVERYTHING, 0.0).byte_at(line, x)
     }
 }

@@ -2,14 +2,15 @@
 
 use diffract_core::{Change, ChangeKind};
 use eframe::egui::{
-    Align, Color32, Frame, Label, Layout, Margin, RichText, ScrollArea, Stroke, TextWrapMode, Ui,
+    Align, Color32, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Stroke,
+    TextWrapMode, Ui,
 };
 
 use super::list::delta_color;
 use crate::app::Action;
-use crate::code::LineLook;
+use crate::code::{has_rtl, LineLook};
 use crate::model::labels::{change_label, path_label, sort_suggestion};
-use crate::model::{Model, View};
+use crate::model::{ChangeId, Model, View};
 use crate::theme::{bold_font, code_font, palette, SMALL_SIZE, UI_SIZE};
 use crate::widgets::{button, mini_button, small_note};
 
@@ -18,6 +19,9 @@ const MOST: f32 = 0.55;
 
 pub fn show(ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
     let (Some(change), Some(index)) = (model.selected_change(), model.changes.selected()) else {
+        return;
+    };
+    let Some(id) = model.change_id(index) else {
         return;
     };
     let p = palette(ui);
@@ -37,8 +41,8 @@ pub fn show(ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
         show_head(ui, change, actions);
         let room = (most - 125.0).max(60.0);
         let body = ScrollArea::vertical().max_height(room);
-        body.show(ui, |ui| show_body(ui, change));
-        show_actions(ui, change, index, model, actions);
+        body.show(ui, |ui| show_body(ui, change, actions));
+        show_actions(ui, change, id, model, actions);
     });
     let edge = shown.response.rect;
     ui.painter()
@@ -66,7 +70,7 @@ fn show_head(ui: &mut Ui, change: &Change, actions: &mut Vec<Action>) {
     });
 }
 
-fn show_body(ui: &mut Ui, change: &Change) {
+fn show_body(ui: &mut Ui, change: &Change, actions: &mut Vec<Action>) {
     let p = palette(ui);
     code_text(ui, path_label(change.path()), p.text);
     let place = |path: &Option<String>| path_label(path.as_deref().unwrap_or("")).to_string();
@@ -118,8 +122,8 @@ fn show_body(ui: &mut Ui, change: &Change) {
     } else {
         ("Original", "Modified")
     };
-    show_value(ui, left, change.left_value.as_deref(), p.rem);
-    show_value(ui, right, change.right_value.as_deref(), p.add);
+    show_value(ui, left, change.left_value.as_deref(), p.rem, actions);
+    show_value(ui, right, change.right_value.as_deref(), p.add, actions);
 }
 
 fn code_text(ui: &mut Ui, text: &str, color: Color32) {
@@ -127,7 +131,13 @@ fn code_text(ui: &mut Ui, text: &str, color: Color32) {
     ui.add(Label::new(text).selectable(true));
 }
 
-fn show_value(ui: &mut Ui, label: &str, value: Option<&str>, color: Color32) {
+fn show_value(
+    ui: &mut Ui,
+    label: &str,
+    value: Option<&str>,
+    color: Color32,
+    actions: &mut Vec<Action>,
+) {
     let Some(value) = value else {
         return;
     };
@@ -149,14 +159,28 @@ fn show_value(ui: &mut Ui, label: &str, value: Option<&str>, color: Color32) {
         .inner_margin(Margin::symmetric(8, 6));
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.add(Label::new(job).selectable(true));
+        if !has_rtl(value) {
+            ui.add(Label::new(job).selectable(true));
+            return;
+        }
+        // Its words are in their order on screen, and would be copied so.
+        let label = Label::new(job).selectable(false).sense(Sense::click());
+        let label = ui.add(label).on_hover_text("Right-click to copy");
+        label.context_menu(|ui| {
+            if ui.button("Copy value").clicked() {
+                actions.push(Action::Copy {
+                    text: value.to_string(),
+                    message: "Value copied".into(),
+                });
+            }
+        });
     });
 }
 
 fn show_actions(
     ui: &mut Ui,
     change: &Change,
-    index: usize,
+    id: ChangeId,
     model: &Model,
     actions: &mut Vec<Action>,
 ) {
@@ -186,10 +210,10 @@ fn show_actions(
         }
         if model.settings.view == View::Edit {
             if button(ui, "Show in diff").clicked() {
-                actions.push(Action::ShowInDiff(index));
+                actions.push(Action::ShowInDiff(id));
             }
         } else if button(ui, "Show in editors").clicked() {
-            actions.push(Action::OpenInEditors(index));
+            actions.push(Action::OpenInEditors(id));
         }
     });
 }

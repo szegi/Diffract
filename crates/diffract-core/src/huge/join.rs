@@ -7,7 +7,6 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
-use super::index::prepare;
 use super::key::key_label;
 use super::outcome::{Counts, FieldCount, RecordStatus, Sample, SampleChange};
 use super::reader::Reader;
@@ -16,6 +15,7 @@ use super::samples::Samples;
 use super::{Config, Error, Progress};
 use crate::diff::{self, Change, ChangeKind, Cmp};
 use crate::json::{quote, raw_json, Node};
+use crate::session::prepare;
 use crate::side::{Side, Sides};
 
 /// Different fields counted at most.
@@ -119,7 +119,7 @@ impl<'c> Join<'c> {
         }
         let mut record = self.readers[side].node(e.loc(), self.cfg.opts.lenient)?;
         let value = raw_json(&record);
-        prepare(&mut record, &self.cfg.opts);
+        prepare(&mut record, &self.cfg.opts, |_| {});
         let key = key_label(&record, &self.cfg.key, e.ordinal);
         writeln!(
             self.report,
@@ -150,8 +150,8 @@ impl<'c> Join<'c> {
         let lenient = self.cfg.opts.lenient;
         let mut left = self.readers.left.node(l.loc(), lenient)?;
         let mut right = self.readers.right.node(r.loc(), lenient)?;
-        prepare(&mut left, &self.cfg.opts);
-        prepare(&mut right, &self.cfg.opts);
+        prepare(&mut left, &self.cfg.opts, |_| {});
+        prepare(&mut right, &self.cfg.opts, |_| {});
         let changes = diff::diff(&left, &right, self.cmp).changes;
         if changes.is_empty() {
             self.counts.same += 1;

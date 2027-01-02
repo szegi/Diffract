@@ -6,14 +6,15 @@ use eframe::egui::{vec2, Align, Context, Frame, Layout, Margin, RichText, Stroke
 
 use super::table::bar_frame;
 use crate::app::{Action, ManyAction};
-use crate::format::counted;
+use crate::format::{count, counted};
 use crate::model::labels::{kind_label, path_label};
 use crate::model::Model;
 use crate::task::{Poll, Task};
 use crate::theme::{bold_font, code_font, palette, ui_font, Palette, SMALL_SIZE};
 use crate::widgets::text::{paint_path, paint_text};
 use crate::widgets::{
-    button, grid, placeholder, share_width, side_dot, switch, GridCell, GridSpec, Scroll,
+    button, grid, placeholder, share_width, side_dot, small_note, switch, GridCell, GridSpec,
+    Scroll,
 };
 
 #[derive(Default)]
@@ -67,6 +68,10 @@ impl ManyView {
     /// Compare again when the view is shown next.
     pub fn refresh(&mut self) {
         self.is_stale = true;
+    }
+
+    pub fn is_busy(&self, ctx: &Context) -> bool {
+        self.task.as_ref().is_some_and(|task| task.is_noticed(ctx))
     }
 
     fn update(&mut self, ctx: &Context, model: &Model) {
@@ -189,6 +194,9 @@ impl ManyView {
                     }
                 });
             });
+            if let Some(Ok(matrix)) = &self.result {
+                show_limits(ui, matrix);
+            }
         });
         ui.add_space(-ui.spacing().item_spacing.y);
     }
@@ -228,6 +236,19 @@ impl ManyView {
         if let Some(error) = error {
             shown.response.on_hover_text(error);
         }
+    }
+}
+
+/// What the matrix leaves out.
+fn show_limits(ui: &mut Ui, matrix: &Matrix) {
+    let p = palette(ui);
+    if matrix.truncated {
+        let rows = count(matrix.rows.len());
+        small_note(ui, &format!("Only the first {rows} rows are listed."));
+    }
+    if !matrix.rule_errors.is_empty() {
+        let text = format!("Not understood: {}", matrix.rule_errors.join("; "));
+        ui.label(RichText::new(text).size(SMALL_SIZE).color(p.rem));
     }
 }
 

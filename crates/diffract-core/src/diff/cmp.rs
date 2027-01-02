@@ -1,5 +1,7 @@
 //! Equality under the options.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::matching::Matcher;
 use super::members::Members;
 use super::Options;
@@ -14,6 +16,9 @@ pub struct Cmp<'o> {
     pub ign: IgnoreSet,
     /// Longest value kept in a [`Change`].
     pub preview: usize,
+    /// Set when nobody waits for the result any more. What is found from then
+    /// on is wrong.
+    pub stop: Option<&'o AtomicBool>,
 }
 
 impl<'o> Cmp<'o> {
@@ -24,9 +29,15 @@ impl<'o> Cmp<'o> {
                 o,
                 ign,
                 preview: PREVIEW,
+                stop: None,
             },
             errors,
         )
+    }
+
+    #[inline]
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stop.is_some_and(|stop| stop.load(Ordering::Relaxed))
     }
 
     #[inline]

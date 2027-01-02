@@ -12,6 +12,9 @@ pub fn show(ui: &mut Ui, options: &mut OptionSettings, actions: &mut Vec<Action>
     small_note(ui, "Both documents are sorted the same way before they're compared, so lists in a different order line up. Use Sort under an editor to apply the rules to that document's text.");
     let mut removed = None;
     if !options.sort_rules.is_empty() {
+        // What the other columns leave, shared by the two text fields.
+        const OTHERS: f32 = 470.0;
+        let field_width = ((ui.available_width() - OTHERS) / 2.0).clamp(170.0, 420.0);
         let grid = Grid::new("sort rules").num_columns(7).spacing([10.0, 6.0]);
         grid.show(ui, |ui| {
             let muted = palette(ui).muted;
@@ -20,7 +23,7 @@ pub fn show(ui: &mut Ui, options: &mut OptionSettings, actions: &mut Vec<Action>
             }
             ui.end_row();
             for (index, rule) in options.sort_rules.iter_mut().enumerate() {
-                if show_rule(ui, index, rule, actions) {
+                if show_rule(ui, index, rule, field_width, actions) {
                     removed = Some(index);
                 }
                 ui.end_row();
@@ -42,6 +45,7 @@ fn show_rule(
     ui: &mut Ui,
     index: usize,
     rule: &mut SortRuleSettings,
+    field_width: f32,
     actions: &mut Vec<Action>,
 ) -> bool {
     let is_for_keys = rule.target == RuleTarget::Keys;
@@ -61,17 +65,17 @@ fn show_rule(
     } else {
         "items, orders[*].lines, ** for all"
     };
-    let field = |text, hint, width| -> TextEdit {
+    let field = |text, hint| -> TextEdit {
         text_field(text, hint)
             .font(code_font(SMALL_SIZE))
-            .desired_width(width)
+            .desired_width(field_width)
     };
-    note_edit(&ui.add(field(&mut rule.path, hint, 260.0)), true, actions);
+    note_edit(&ui.add(field(&mut rule.path, hint)), true, actions);
     if is_for_keys {
         ui.label("");
     } else {
         let hint = "name, user.name; empty = the items";
-        note_edit(&ui.add(field(&mut rule.field, hint, 240.0)), true, actions);
+        note_edit(&ui.add(field(&mut rule.field, hint)), true, actions);
     }
 
     let as_keys = [(RuleSortAs::Auto, "Name"), (RuleSortAs::Number, "Number")];

@@ -5,6 +5,8 @@ use std::sync::Arc;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{pos2, Align2, Color32, FontId, Galley, Painter, Rect, TextFormat};
 
+use crate::code::append_text;
+
 /// One line, cut with "…" when it is too wide.
 pub fn one_line(painter: &Painter, mut job: LayoutJob, width: f32) -> Arc<Galley> {
     job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
@@ -31,7 +33,7 @@ pub fn paint_text(painter: &Painter, rect: Rect, text: &str, font: FontId, color
 
 /// Draw a path, cutting its beginning when it is too long: the end says more.
 pub fn paint_path(painter: &Painter, rect: Rect, path: &str, font: FontId, color: Color32) {
-    let galley = painter.layout_no_wrap(path.to_string(), font.clone(), color);
+    let galley = painter.layout_job(simple(path, font.clone(), color));
     if galley.size().x <= rect.width() {
         painter.galley(
             pos2(rect.left(), rect.center().y - galley.size().y / 2.0),
@@ -51,5 +53,7 @@ pub fn paint_path(painter: &Painter, rect: Rect, path: &str, font: FontId, color
 }
 
 pub fn simple(text: &str, font: FontId, color: Color32) -> LayoutJob {
-    LayoutJob::simple_format(text.to_string(), TextFormat::simple(font, color))
+    let mut job = LayoutJob::default();
+    append_text(&mut job, text, &TextFormat::simple(font, color));
+    job
 }

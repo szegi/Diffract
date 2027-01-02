@@ -204,13 +204,21 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
             buf &= (1 << bits) - 1;
         }
     }
-    Some(out)
+    // Nothing that encodes writes bits which belong to no byte. Two texts that
+    // differ in them only would look equal.
+    (buf == 0).then_some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::json::compact;
+
+    #[test]
+    fn bits_that_belong_to_no_byte_are_not_ignored() {
+        assert_eq!(base64_decode("QQ==").as_deref(), Some(&b"A"[..]));
+        assert_eq!(base64_decode("QR=="), None);
+    }
 
     fn dec(s: &str) -> Option<(String, DecodeKind)> {
         try_decode(s).map(|(v, k)| {

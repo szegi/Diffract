@@ -21,6 +21,8 @@ const OVERLAP: usize = 64 << 10;
 /// see what is before them.
 const CONTEXT: usize = 8;
 
+const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
+
 /// What to look for. A hit is always within one line.
 #[derive(Debug, Clone)]
 pub struct Query(Regex);
@@ -157,6 +159,10 @@ impl Shared {
         self.found.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+
     fn run(&self, mut file: File, regex: &Regex) -> io::Result<()> {
         let mut buffer = Vec::with_capacity(BLOCK * 2);
         // Where in the file the buffer starts, and where in the buffer to
@@ -164,9 +170,16 @@ impl Shared {
         let mut base = 0;
         let mut from = 0;
         let mut lines = LineCounter::default();
-        while !self.stopped.load(Ordering::Relaxed) {
+        let mut finder = Finder::new(regex);
+        while !self.is_stopped() {
             let read = (&mut file).take(BLOCK as u64).read_to_end(&mut buffer)?;
             let is_end = read == 0;
+            if base == 0 && buffer.starts_with(BYTE_ORDER_MARK) {
+                // Without it the first line starts where its text does.
+                buffer.drain(..BYTE_ORDER_MARK.len());
+                base = BYTE_ORDER_MARK.len() as u64;
+                lines.offset = base;
+            }
             let limit = if is_end {
                 buffer.len()
             } else {
@@ -174,7 +187,7 @@ impl Shared {
             };
             let mut hits = Vec::new();
             let mut total = 0;
-            while let Some(hit) = next_hit(regex, &buffer, from, limit) {
+            while let Some(hit) = finder.next(&buffer, from, limit, || self.is_stopped()) {
                 from = hit.end;
                 total += 1;
                 if self.total.load(Ordering::Relaxed) + total <= MAX_HITS as u64 {
@@ -185,10 +198,13 @@ impl Shared {
                     });
                 }
             }
-            lines.count_to(&buffer, base, limit.max(from));
-            from = from.max(limit);
             self.found().hits.append(&mut hits);
             self.total.fetch_add(total, Ordering::Relaxed);
+            if self.is_stopped() {
+                break;
+            }
+            lines.count_to(&buffer, base, limit.max(from));
+            from = from.max(limit);
             let done = from.saturating_sub(CONTEXT);
             buffer.drain(..done);
             base += done as u64;
@@ -210,22 +226,59 @@ fn searchable(buffer: &[u8], from: usize) -> usize {
     }
 }
 
-/// The next hit that starts before `limit`. A pattern that matches a line
-/// break is cut there.
-fn next_hit(regex: &Regex, buffer: &[u8], from: usize, limit: usize) -> Option<Range<usize>> {
-    let mut at = from;
-    while at < limit {
-        let hit = regex.find_at(buffer, at)?;
-        if hit.start() >= limit {
-            return None;
+struct Finder<'r> {
+    regex: &'r Regex,
+    /// The pattern can go past the end of a line, so lines are searched one
+    /// by one.
+    by_line: bool,
+}
+
+impl<'r> Finder<'r> {
+    fn new(regex: &'r Regex) -> Finder<'r> {
+        Finder {
+            regex,
+            by_line: false,
         }
-        let length = memchr::memchr(b'\n', hit.as_bytes()).unwrap_or(hit.len());
-        if length > 0 {
-            return Some(hit.start()..hit.start() + length);
-        }
-        at = hit.start() + 1;
     }
-    None
+
+    /// The next hit that starts before `limit`, all of it in one line.
+    fn next(
+        &mut self,
+        buffer: &[u8],
+        from: usize,
+        limit: usize,
+        is_stopped: impl Fn() -> bool,
+    ) -> Option<Range<usize>> {
+        let mut at = from;
+        while at < limit && !self.by_line && !is_stopped() {
+            // Going through many lines at once is a lot faster.
+            let hit = self.regex.find_at(buffer, at)?;
+            if memchr::memchr2(b'\n', b'\r', hit.as_bytes()).is_some() {
+                self.by_line = true;
+            } else if hit.start() >= limit {
+                return None;
+            } else if hit.is_empty() {
+                at = hit.start() + 1;
+            } else {
+                return Some(hit.range());
+            }
+        }
+        while at < limit && !is_stopped() {
+            let end = memchr::memchr(b'\n', &buffer[at..]).map_or(buffer.len(), |n| at + n);
+            let has_return = end > at && buffer[end - 1] == b'\r';
+            let line = &buffer[..end - usize::from(has_return)];
+            while at <= line.len() {
+                match self.regex.find_at(line, at) {
+                    Some(hit) if hit.start() >= limit => return None,
+                    Some(hit) if hit.is_empty() => at = hit.start() + 1,
+                    Some(hit) => return Some(hit.range()),
+                    None => break,
+                }
+            }
+            at = end + 1;
+        }
+        None
+    }
 }
 
 /// Counts lines from the start of the file on.

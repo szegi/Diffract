@@ -1,15 +1,13 @@
 //! Comparing in the background whenever the documents or options change.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use diffract_core::{with_big_stack, Options, Side};
+use diffract_core::{with_big_stack, Side};
 use eframe::egui::Context;
 
 use crate::model::{Comparison, Model};
 use crate::task::{Poll, Task};
-
-/// Comparisons faster than this show no activity.
-pub(super) const UNNOTICED_SECONDS: f64 = 0.25;
 
 /// How long to wait for more input before comparing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +21,9 @@ pub enum Pause {
 
 type Finished = Result<Arc<Comparison>, String>;
 
+/// `None` when it was stopped.
+type Found = Result<Option<Arc<Comparison>>, String>;
+
 #[derive(Default)]
 pub struct Comparer {
     /// When to start the next comparison.
@@ -31,8 +32,9 @@ pub struct Comparer {
 }
 
 struct Running {
-    task: Task<Finished>,
-    started: f64,
+    task: Task<Found>,
+    /// Set when its result is no longer wanted.
+    stop: Arc<AtomicBool>,
 }
 
 impl Comparer {
@@ -50,6 +52,9 @@ impl Comparer {
                 }
             }
         };
+        if let Some(running) = &self.running {
+            running.stop.store(true, Ordering::Relaxed);
+        }
         self.due = Some(now(ctx) + seconds);
         ctx.request_repaint_after_secs(seconds as f32);
     }
@@ -61,7 +66,7 @@ impl Comparer {
         if let Some(running) = &self.running {
             finished = match running.task.poll() {
                 Poll::Running => return None,
-                Poll::Done(result) => Some(result),
+                Poll::Done(result) => result.transpose(),
                 Poll::Failed => Some(Err("it stopped unexpectedly".into())),
             };
             self.running = None;
@@ -75,33 +80,43 @@ impl Comparer {
             return None;
         }
         self.due = None;
-        let text = |side: Side| model.documents[side].text().to_string();
-        let (left, right) = (text(Side::Left), text(Side::Right));
-        let options = model.settings.options.to_core(&model.field_filter());
+        let stop = Arc::new(AtomicBool::new(false));
         self.running = Some(Running {
-            task: Task::spawn(ctx, move || run(&left, &right, &options)),
-            started: now,
+            task: start(ctx, model, stop.clone()),
+            stop,
         });
-        ctx.request_repaint_after_secs(UNNOTICED_SECONDS as f32);
         None
     }
 
     /// A comparison is taking long enough to say so.
     pub fn is_busy(&self, ctx: &Context) -> bool {
-        let running = self.running.as_ref();
-        running.is_some_and(|r| now(ctx) - r.started >= UNNOTICED_SECONDS)
+        self.running
+            .as_ref()
+            .is_some_and(|r| r.task.is_noticed(ctx))
     }
 
-    #[cfg(test)]
+    /// The latest comparison is of what the documents and options are now.
     pub fn is_idle(&self) -> bool {
         self.due.is_none() && self.running.is_none()
     }
 }
 
-fn run(left: &str, right: &str, options: &Options) -> Finished {
-    with_big_stack(|| Comparison::run(left, right, options))
+fn start(ctx: &Context, model: &Model, stop: Arc<AtomicBool>) -> Task<Found> {
+    let inputs = model.inputs();
+    let current = model.comparison.as_ref();
+    if let Some(current) = current.filter(|current| current.can_show(&inputs)) {
+        let current = current.clone();
+        return Task::spawn(ctx, move || {
+            with_big_stack(|| Some(current.shown_as(inputs)))
+        });
+    }
+    let text = |side: Side| model.documents[side].text().to_string();
+    let (left, right) = (text(Side::Left), text(Side::Right));
+    Task::spawn(ctx, move || {
+        with_big_stack(|| Comparison::run(&stop, &left, &right, inputs))
+    })
 }
 
-pub(super) fn now(ctx: &Context) -> f64 {
+fn now(ctx: &Context) -> f64 {
     ctx.input(|i| i.time)
 }

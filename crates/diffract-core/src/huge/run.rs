@@ -17,7 +17,8 @@ pub fn run(cfg: &Config, progress: &Progress) -> Result<Outcome, Error> {
     let started = Instant::now();
     let work = WorkDir::create(&cfg.work_dir)
         .map_err(|e| Error::Failed(format!("{}: {e}", cfg.work_dir.display())))?;
-    let (mut cmp, pattern_errors) = Cmp::new(&cfg.opts);
+    let (mut cmp, mut pattern_errors) = Cmp::new(&cfg.opts);
+    pattern_errors.extend(crate::sort::rule_errors(&cfg.opts.sort_rules));
     cmp.preview = usize::MAX; // the report holds complete values
 
     let Sides { left, right } = index_both(cfg, &cmp, &work, progress)?;

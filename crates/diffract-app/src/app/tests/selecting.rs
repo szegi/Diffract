@@ -1,12 +1,11 @@
 //! Selecting text in the diff views.
 
-use eframe::egui::{pos2, Key, Modifiers, Pos2, Role};
+use eframe::egui::{pos2, vec2, Key, Modifiers, Pos2, Role};
 
 use egui_kittest::kittest::Queryable;
 
 use super::driver::Driver;
 use crate::model::View;
-use crate::theme::{code_font, CODE_SIZE};
 
 const LEFT: &str = "{\n  \"name\": \"Ann\",\n  \"city\": \"Łódź\",\n  \"n\": 1\n}";
 const RIGHT: &str = "{\n  \"name\": \"Ann\",\n  \"city\": \"Kraków\",\n  \"n\": 1\n}";
@@ -15,8 +14,7 @@ const RIGHT: &str = "{\n  \"name\": \"Ann\",\n  \"city\": \"Kraków\",\n  \"n\":
 /// `left` points from the edge of the pane.
 fn text_grid(driver: &Driver, pane: &str, left: f32) -> impl Fn(usize, f32) -> Pos2 {
     let origin = driver.harness.get_by_label(pane).rect().min;
-    let ctx = driver.harness.ctx.clone();
-    let width = ctx.fonts_mut(|f| f.glyph_width(&code_font(CODE_SIZE), '0'));
+    let width = driver.char_width();
     move |line, column| {
         let x = origin.x + left + column * width;
         pos2(x, origin.y + 20.0 * line as f32 + 10.0)
@@ -81,4 +79,41 @@ fn a_double_click_selects_a_word_in_an_editor() {
         .min;
     driver.double_click(editor + eframe::egui::vec2(45.0, 38.0));
     assert_eq!(driver.copy().as_deref(), Some("name"));
+}
+
+/// The toolkit draws text from right to left, but does not know where its
+/// characters are.
+#[test]
+fn clicks_find_their_place_beside_text_from_right_to_left() {
+    let line = "{\"k\": \"שלום עולם 123\", \"id\": 1}";
+    let mut driver = Driver::new();
+    driver.use_system_fonts();
+    driver.set_documents(line, line);
+    let editor = driver
+        .harness
+        .get_by_role_and_label(Role::TextInput, "Original")
+        .rect()
+        .min;
+    let width = driver.char_width();
+    let at = |column: f32| editor + vec2(12.0 + column * width, 18.0);
+    // The number is on the left of the words.
+    driver.double_click(at(8.5));
+    assert_eq!(driver.copy().as_deref(), Some("123"));
+    driver.press(Modifiers::NONE, Key::End);
+    driver.type_text("!");
+    driver.tap(at(8.0));
+    driver.type_text("0");
+    let text = driver.app().model.documents.left.text().to_string();
+    assert!(
+        text.contains("עולם 0123\"") || text.contains("עולם 1023\""),
+        "{text}"
+    );
+    driver.shot("right-to-left");
+
+    driver.set_documents(line, line);
+    driver.set_view(View::Split);
+    let at = text_grid(&driver, "Original lines", 54.0 + 10.0);
+    driver.double_click(at(1, 8.5 + 1.0));
+    assert_eq!(driver.copy().as_deref(), Some("123"));
+    driver.shot("right-to-left-diff");
 }

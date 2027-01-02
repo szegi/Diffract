@@ -6,10 +6,12 @@ use diffract_core::table::{Arrangement, ArrayId, ArrayInfo, Cell, Row, RowStatus
 use diffract_core::with_big_stack;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Color32, ComboBox, Frame, Layout, Margin, RichText, Stroke, StrokeKind, TextFormat, Ui,
+    Align, Color32, ComboBox, Context, Frame, Layout, Margin, RichText, Stroke, StrokeKind,
+    TextFormat, Ui,
 };
 
 use crate::app::Action;
+use crate::code::append_text;
 use crate::format::{count, counted};
 use crate::model::labels::path_label;
 use crate::model::{Comparison, Model};
@@ -17,7 +19,7 @@ use crate::task::{Poll, Task};
 use crate::theme::{bold_font, code_font, palette, ui_font, Palette, SMALL_SIZE, TINY_SIZE};
 use crate::widgets::text::{paint_line, paint_text, simple};
 use crate::widgets::{
-    grid, placeholder, share_width, switch, GridCell, GridSpec, Scroll, GRID_ROW,
+    grid, placeholder, share_width, small_note, switch, GridCell, GridSpec, Scroll, GRID_ROW,
 };
 
 const NUMBER_WIDTH: f32 = 92.0;
@@ -30,6 +32,8 @@ pub struct TableView {
     arrangement: Arrangement,
     loaded: Option<Loaded>,
     loading: Option<Loading>,
+    /// Why there is no table.
+    failed: Option<Failed>,
     scroll: Scroll,
     reveal: Option<usize>,
     /// A row to point out, and until when.
@@ -39,6 +43,11 @@ pub struct TableView {
 struct Loading {
     source: Source,
     task: Task<Result<Option<Table>, String>>,
+}
+
+struct Failed {
+    source: Source,
+    reason: String,
 }
 
 struct Loaded {
@@ -73,6 +82,11 @@ impl TableView {
         self.loading.is_some()
     }
 
+    pub fn is_busy(&self, ctx: &Context) -> bool {
+        let loading = self.loading.as_ref();
+        loading.is_some_and(|loading| loading.task.is_noticed(ctx))
+    }
+
     pub fn show_array(&mut self, id: ArrayId) {
         if self.wanted.as_ref() != Some(&id) {
             self.arrangement.sort = None;
@@ -99,13 +113,14 @@ impl TableView {
     pub fn unload(&mut self) {
         self.loaded = None;
         self.loading = None;
+        self.failed = None;
     }
 
     pub fn show(&mut self, ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
         let Some(comparison) = model.comparison.as_ref().filter(|c| c.session().is_some()) else {
             return;
         };
-        if comparison.arrays.is_empty() {
+        if comparison.arrays.listed.is_empty() {
             let text = "The table view shows lists of records, such as [{\"id\": 1, ...}, {\"id\": 2, ...}]. Neither document has one.";
             placeholder(ui, "No arrays of objects", text, &[]);
             return;
@@ -114,6 +129,10 @@ impl TableView {
         self.load(ui, comparison, info.id());
         self.show_bar(ui, comparison, info, actions);
         let area = ui.available_rect_before_wrap();
+        if let Some(failed) = &self.failed {
+            placeholder(ui, "The table could not be made", &failed.reason, &[]);
+            return;
+        }
         ui.advance_cursor_after_rect(area);
         let Some(mut loaded) = self.loaded.take() else {
             return;
@@ -126,8 +145,8 @@ impl TableView {
 
     fn current_array<'c>(&self, comparison: &'c Comparison) -> &'c ArrayInfo {
         let wanted = |info: &&ArrayInfo| Some(info.id()) == self.wanted;
-        let found = comparison.arrays.iter().find(wanted);
-        found.unwrap_or(&comparison.arrays[0])
+        let found = comparison.arrays.listed.iter().find(wanted);
+        found.unwrap_or(&comparison.arrays.listed[0])
     }
 
     /// Build the table in the background when it is not there yet. The old
@@ -136,20 +155,17 @@ impl TableView {
         if let Some(loading) = &self.loading {
             match loading.task.poll() {
                 Poll::Running => {}
-                Poll::Failed => self.loading = None,
-                Poll::Done(table) => {
-                    let source = loading.source.clone();
-                    self.loading = None;
-                    if let Ok(Some(table)) = table {
-                        self.loaded = Some(Loaded::new(source, table, self.arrangement));
-                    }
-                }
+                Poll::Failed => self.finish(Err("It stopped unexpectedly.".into())),
+                Poll::Done(table) => self.finish(table),
             }
         }
         let has = |source: &Source| source.matches(comparison, &id);
+        if self.failed.as_ref().is_some_and(|f| !has(&f.source)) {
+            self.failed = None;
+        }
         let is_there = self.loaded.as_ref().is_some_and(|l| has(&l.source));
         let is_coming = self.loading.as_ref().is_some_and(|l| has(&l.source));
-        if is_there || is_coming {
+        if is_there || is_coming || self.failed.is_some() {
             return;
         }
         let source = Source {
@@ -161,6 +177,22 @@ impl TableView {
             with_big_stack(|| comparison.session()?.table(&id))
         });
         self.loading = Some(Loading { source, task });
+    }
+
+    fn finish(&mut self, table: Result<Option<Table>, String>) {
+        let Some(Loading { source, .. }) = self.loading.take() else {
+            return;
+        };
+        let reason = match table {
+            Ok(Some(table)) => {
+                self.loaded = Some(Loaded::new(source, table, self.arrangement));
+                return;
+            }
+            Ok(None) => "This list is no longer in the documents.".into(),
+            Err(error) => error,
+        };
+        self.loaded = None;
+        self.failed = Some(Failed { source, reason });
     }
 
     fn scroll_to_change(&mut self, ui: &Ui, loaded: &Loaded, height: f32) {
@@ -195,12 +227,19 @@ impl TableView {
                     .height(420.0)
                     .selected_text(code(array_label(info)))
                     .show_ui(ui, |ui| {
-                        for other in &comparison.arrays {
+                        for other in &comparison.arrays.listed {
                             let is_current = other.id() == info.id();
                             let label = code(array_label(other));
                             if ui.selectable_label(is_current, label).clicked() {
                                 actions.push(Action::ShowArray(other.id()));
                             }
+                        }
+                        let (listed, total) =
+                            (comparison.arrays.listed.len(), comparison.arrays.total);
+                        if listed < total {
+                            let (listed, total) = (count(listed), count(total));
+                            let text = format!("The largest {listed} of {total} lists");
+                            small_note(ui, &text);
                         }
                     })
                     .response
@@ -238,9 +277,13 @@ impl TableView {
             rows: loaded.order.len(),
         };
         let flash = self.flash(ui);
+        // The table of an earlier comparison stays until the new one is made.
+        let source = &loaded.source.comparison;
+        let current = model.comparison.as_ref();
+        let is_current = current.is_some_and(|c| c.has_same_changes(source));
         let painter = CellPainter {
             palette: palette(ui),
-            selected: model.changes.selected(),
+            selected: model.changes.selected().filter(|_| is_current),
             flash,
             sort: self.arrangement.sort,
         };
@@ -268,7 +311,7 @@ impl TableView {
         let cell = place.column.checked_sub(1).map(|column| &row.cells[column]);
         let change = cell.and_then(|cell| cell.change).or(row.change);
         if clicked {
-            actions.extend(change.map(Action::SelectHere));
+            actions.extend(change.map(|change| Action::SelectHere(source.change_id(change))));
         }
         let hint = match cell {
             None => Some("Original row / Modified row".to_string()),
@@ -344,7 +387,7 @@ fn array_of_change(change: usize, model: &Model) -> Option<ArrayId> {
     let depth = |info: &ArrayInfo| {
         holds(&info.left_path, &change.left_path).max(holds(&info.right_path, &change.right_path))
     };
-    let arrays = comparison.arrays.iter();
+    let arrays = comparison.arrays.listed.iter();
     let holders = arrays.filter_map(|info| Some((depth(info)?, info)));
     holders.max_by_key(|(depth, _)| *depth).map(|(_, i)| i.id())
 }
@@ -524,14 +567,14 @@ fn old_and_new(p: &Palette, value: &Cell) -> LayoutJob {
     if let Some(old) = &value.left {
         let mut format = TextFormat::simple(font.clone(), p.rem);
         format.strikethrough = Stroke::new(1.0, p.rem.gamma_multiply(0.6));
-        job.append(old, 0.0, format);
+        append_text(&mut job, old, &format);
     }
     if value.left.is_some() && value.right.is_some() {
         let format = TextFormat::simple(ui_font(TINY_SIZE), p.faint);
         job.append("  →  ", 0.0, format);
     }
     if let Some(new) = &value.right {
-        job.append(new, 0.0, TextFormat::simple(font, p.add));
+        append_text(&mut job, new, &TextFormat::simple(font, p.add));
     }
     job
 }

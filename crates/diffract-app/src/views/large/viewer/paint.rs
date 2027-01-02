@@ -149,9 +149,10 @@ impl FilePane {
         }
         let shown = self.lay_out(painter, p, line, &row.text);
         let fill = |bytes: Range<usize>, has_break: bool, color| {
-            let span = shown.span(&SelectedPart { bytes, has_break });
-            let shape = Rect::from_x_y_ranges(span, line.y_range());
-            painter.rect_filled(shape, 2, color);
+            for span in shown.spans(&SelectedPart { bytes, has_break }) {
+                let shape = Rect::from_x_y_ranges(span, line.y_range());
+                painter.rect_filled(shape, 2, color);
+            }
         };
         if let Some(found) = &self.found {
             let current = self.current_hit().map(|hit| hit.offset);
@@ -183,10 +184,7 @@ impl FilePane {
             needle: "",
             opacity: 1.0,
         };
-        ShownLine {
-            text,
-            galley: painter.layout_job(look.job(text)),
-            left: (f64::from(view.left() + PAD) - self.scroll.x) as f32,
-        }
+        let left = (f64::from(view.left() + PAD) - self.scroll.x) as f32;
+        ShownLine::new(painter, &look, text, left)
     }
 }

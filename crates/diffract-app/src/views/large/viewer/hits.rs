@@ -6,6 +6,7 @@ use diffract_bigfile::{BigFile, Hit, Search};
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{vec2, CursorIcon, Id, Rect, Sense, Stroke, TextFormat, Ui};
 
+use crate::code::append_text;
 use crate::format::count;
 use crate::theme::{code_font, palette, Palette, SMALL_SIZE};
 use crate::widgets::text::paint_line;
@@ -118,9 +119,10 @@ impl HitLine {
         let mut job = LayoutJob::default();
         let number = TextFormat::simple(font, p.faint);
         job.append(&count(self.number), 0.0, number);
-        job.append(&self.before, 14.0, quiet.clone());
-        job.append(&self.hit, 0.0, strong);
-        job.append(&self.after, 0.0, quiet);
+        job.append(" ", 7.0, quiet.clone());
+        append_text(&mut job, &self.before, &quiet);
+        append_text(&mut job, &self.hit, &strong);
+        append_text(&mut job, &self.after, &quiet);
         job
     }
 }

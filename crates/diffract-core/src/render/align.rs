@@ -98,7 +98,14 @@ fn place(left: &Printed, l: usize, right: &Printed, r: usize, last_pair: Option<
         Place::LeftAlone
     } else if right.is_moved(r) {
         Place::RightAlone
-    } else if a == b || (unchanged(a) && unchanged(b)) {
+    } else if unchanged(a) && unchanged(b) {
+        // Equal ones were lined up, so these have nothing to do with each
+        // other: a property that is ignored, for example.
+        match left.can_share_row(l, right, r) {
+            true => Place::Together,
+            false => Place::LeftAlone,
+        }
+    } else if a == b {
         Place::Together
     } else if last_pair == Some(b) {
         Place::RightAlone

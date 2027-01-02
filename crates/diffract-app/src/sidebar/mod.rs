@@ -8,10 +8,9 @@ use eframe::egui::{vec2, Align, FontId, Layout, Margin, RichText, Ui};
 
 use crate::app::Action;
 use crate::format::{count, counted};
-use crate::model::labels::kind_label;
+use crate::model::labels::{describe_error, kind_label};
 use crate::model::{ListMode, Model};
 use crate::theme::{bold_font, palette, ui_font, SMALL_SIZE};
-use crate::views::edit::describe_error;
 use crate::widgets::{button, chip, mini_button, primary_button, tabs, text_field, Scroll};
 
 #[derive(Default)]
@@ -65,11 +64,14 @@ impl Sidebar {
             }
             show_stepper(ui, model, actions);
         });
-        if model.selected_change().is_some() {
+        let has_list = model.session().is_some_and(|s| s.counts.total() > 0);
+        let is_list_empty = has_list && model.changes.visible().is_empty();
+        if model.selected_change().is_some() && !is_list_empty {
             detail::show(ui, model, actions);
         }
-        let has_list = model.session().is_some_and(|s| s.counts.total() > 0);
-        if has_list {
+        if is_list_empty {
+            show_no_match(ui, model, actions);
+        } else if has_list {
             self.show_list(ui, model, actions);
         } else {
             show_note(ui, model, actions);
@@ -201,8 +203,12 @@ fn show_note(ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
     frame.show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         if let Some(session) = comparison.session() {
-            let (title, text) = nothing_found(session, model.filter_query.trim());
+            let (title, text) = nothing_found(session, model);
             write_note(ui, title, &text);
+            return;
+        }
+        if let Some(progress) = model.progress() {
+            write_note(ui, progress, "");
             return;
         }
         let bad = Side::BOTH.into_iter().find(|s| comparison.error(*s).is_some());
@@ -236,13 +242,38 @@ fn show_note(ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
     });
 }
 
+/// The list's own filters leave nothing.
+fn show_no_match(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
+    let frame = eframe::egui::Frame::new().inner_margin(Margin::symmetric(14, 12));
+    frame.show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        let query = model.changes.query.trim();
+        let kind = model.changes.kind.map(kind_label);
+        let text = match (query, kind) {
+            ("", kind) => format!("None is of the kind “{}”.", kind.unwrap_or("All")),
+            (query, None) => format!("None has “{query}” in its path or value."),
+            (query, Some(kind)) => {
+                format!("None of the kind “{kind}” has “{query}” in its path or value.")
+            }
+        };
+        write_note(ui, "No differences match", &text);
+        if button(ui, "Show all differences").clicked() {
+            model.changes.query.clear();
+            model.changes.kind = None;
+            actions.push(Action::ListChanged);
+        }
+    });
+}
+
 fn write_note(ui: &mut Ui, title: &str, text: &str) {
     let muted = palette(ui).muted;
     ui.label(RichText::new(title).font(bold_font(13.5)));
-    ui.label(RichText::new(text).color(muted));
+    if !text.is_empty() {
+        ui.label(RichText::new(text).color(muted));
+    }
 }
 
-fn nothing_found(session: &Session, filter: &str) -> (&'static str, String) {
+fn nothing_found(session: &Session, model: &Model) -> (&'static str, String) {
     if !session.cmp.filtering {
         let text = "The documents are equivalent with the current options.";
         ("No differences", text.into())
@@ -255,7 +286,9 @@ fn nothing_found(session: &Session, filter: &str) -> (&'static str, String) {
         let text = format!("{hidden} hidden by the field filter.");
         ("No differences in the matching fields", text)
     } else {
-        let text = format!("Nothing in either document contains “{filter}”.");
+        let what = model.settings.filter_mode.noun();
+        let filter = model.filter_query.trim();
+        let text = format!("Neither document has a {what} containing “{filter}”.");
         ("No fields match", text)
     }
 }

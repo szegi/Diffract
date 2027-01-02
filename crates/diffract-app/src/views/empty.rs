@@ -3,9 +3,9 @@
 use diffract_core::Side;
 use eframe::egui::Ui;
 
-use super::edit::describe_error;
 use crate::app::Action;
-use crate::model::{FilterMode, Model, View};
+use crate::model::labels::describe_error;
+use crate::model::{Model, View};
 use crate::widgets::placeholder;
 
 /// Returns whether there is something to show after all.
@@ -25,16 +25,16 @@ pub fn show_if_empty(ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) -> b
         if !session.cmp.filtering || !session.cmp.rows.is_empty() || !is_diff {
             return false;
         }
-        let what = match model.settings.filter_mode {
-            FilterMode::Both => "property name or value",
-            FilterMode::Keys => "property name",
-            FilterMode::Values => "value",
-        };
+        let what = model.settings.filter_mode.noun();
         show(
             &format!("No fields match “{}”", model.filter_query.trim()),
             &format!("Neither document has a {what} containing this text."),
             &[("Clear the filter", Action::ClearFilter)],
         );
+        return true;
+    }
+    if let Some(progress) = model.progress() {
+        show(progress, "", &[]);
         return true;
     }
     for side in Side::BOTH {

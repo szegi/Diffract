@@ -5,22 +5,22 @@ use diffract_core::table::ArrayId;
 use diffract_core::Side;
 
 use crate::model::labels::SortSuggestion;
-use crate::model::View;
+use crate::model::{ChangeId, View};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     SetView(View),
 
     /// Select a difference and bring it into view.
-    Select(usize),
+    Select(ChangeId),
     /// Select a difference that is in view already.
-    SelectHere(usize),
+    SelectHere(ChangeId),
     /// Select the difference this many places further in the list.
     Step(isize),
     SelectFirst,
     SelectLast,
-    OpenInEditors(usize),
-    ShowInDiff(usize),
+    OpenInEditors(ChangeId),
+    ShowInDiff(ChangeId),
     ToggleGroup(usize),
     /// The kind, text or layout of the list of differences changed.
     ListChanged,

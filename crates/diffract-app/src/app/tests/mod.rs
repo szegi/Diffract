@@ -1,6 +1,8 @@
+mod comparing;
 mod driver;
 mod films;
 mod large;
+mod layout;
 mod replacing;
 mod safety;
 mod selecting;

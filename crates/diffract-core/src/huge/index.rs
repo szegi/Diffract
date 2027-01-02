@@ -4,14 +4,16 @@ use std::fs::File;
 use std::io::{self, BufReader};
 use std::path::PathBuf;
 
-use super::key::{key_bytes, lookup};
+use super::key::key_bytes;
 use super::runs::{write_run, Entry, Merger, Runs};
 use super::scan::{detect, Scanner};
 use super::work_dir::WorkDir;
 use super::{Config, Error, FileSummary, Progress};
-use crate::diff::{Cmp, Options};
+use crate::diff::Cmp;
 use crate::json::Node;
+use crate::session::prepare;
 use crate::side::Side;
+use crate::sort::lookup;
 
 /// A batch is spilled when it holds this many bytes of entries, or
 /// `Config::batch` entries.
@@ -80,14 +82,6 @@ pub(super) fn index_file(
     })
 }
 
-/// Make a parsed record ready for comparing.
-pub(super) fn prepare(n: &mut Node, opts: &Options) {
-    if opts.decode_strings {
-        crate::decode::decode_tree(n);
-    }
-    crate::sort::apply(n, &opts.sort_rules);
-}
-
 struct Indexer<'c> {
     side: Side,
     cfg: &'c Config,
@@ -113,7 +107,7 @@ impl Indexer<'_> {
                 return Ok(());
             }
         };
-        prepare(&mut node, &self.cfg.opts);
+        prepare(&mut node, &self.cfg.opts, |_| {});
         let key = self.key(&node, ordinal);
         self.spill.add(Entry {
             key,

@@ -8,13 +8,57 @@ use crate::model::{Indent, Model, OptionSettings};
 use crate::theme::{bold_font, code_font, palette, SMALL_SIZE};
 use crate::widgets::{link_button, small_note, switch, text_field};
 
-const COLUMN: f32 = 290.0;
+const COLUMN_GAP: f32 = 28.0;
+
+#[derive(Clone, Copy)]
+enum Section {
+    Structure,
+    Values,
+    IgnoredPaths,
+    Layout,
+}
+
+impl Section {
+    const ALL: [Section; 4] = [
+        Section::Structure,
+        Section::Values,
+        Section::IgnoredPaths,
+        Section::Layout,
+    ];
+
+    fn title(self) -> &'static str {
+        match self {
+            Section::Structure => "Structure",
+            Section::Values => "Values",
+            Section::IgnoredPaths => "Ignore paths",
+            Section::Layout => "Input and layout",
+        }
+    }
+
+    fn width(self) -> f32 {
+        match self {
+            Section::Structure | Section::Values => 290.0,
+            Section::IgnoredPaths => 350.0,
+            Section::Layout => 250.0,
+        }
+    }
+}
+
+/// How many of the sections fit side by side; at least one.
+fn fitting(sections: &[Section], room: f32) -> usize {
+    let mut right = -COLUMN_GAP;
+    let fits = sections.iter().take_while(|section| {
+        right += COLUMN_GAP + section.width();
+        right <= room
+    });
+    fits.count().max(1)
+}
 
 pub fn show(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
     let p = palette(ui);
     let pattern_errors = model
         .session()
-        .map_or(Vec::new(), |s| s.cmp.pattern_errors.clone());
+        .map_or_else(Default::default, |s| s.cmp.pattern_errors.clone());
     let selected = model.selected_change().map(|c| c.path().to_string());
     let selected = selected.filter(|path| !path.is_empty());
     let options = &mut model.settings.options;
@@ -28,21 +72,26 @@ pub fn show(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
             .min_scrolled_height(most);
         area.show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = eframe::egui::vec2(28.0, 14.0);
-                column(ui, COLUMN, "Structure", |ui| {
-                    structure(ui, options, actions)
+            let mut rest = &Section::ALL[..];
+            while !rest.is_empty() {
+                let (row, below) = rest.split_at(fitting(rest, ui.available_width()));
+                rest = below;
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = COLUMN_GAP;
+                    for section in row {
+                        column(ui, section.width(), section.title(), |ui| match section {
+                            Section::Structure => structure(ui, options, actions),
+                            Section::Values => values(ui, options, actions),
+                            Section::IgnoredPaths => {
+                                let selected = selected.as_deref();
+                                ignored_paths(ui, options, selected, &pattern_errors, actions);
+                            }
+                            Section::Layout => layout(ui, options, actions),
+                        });
+                    }
                 });
-                column(ui, COLUMN, "Values", |ui| values(ui, options, actions));
-                column(ui, COLUMN + 60.0, "Ignore paths", |ui| {
-                    let selected = selected.as_deref();
-                    ignored_paths(ui, options, selected, &pattern_errors, actions);
-                });
-                column(ui, COLUMN - 40.0, "Input and layout", |ui| {
-                    layout(ui, options, actions);
-                });
-            });
-            ui.add_space(12.0);
+                ui.add_space(14.0);
+            }
             heading(ui, "Sorting");
             sort_rules::show(ui, options, actions);
         });

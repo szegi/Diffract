@@ -20,7 +20,12 @@ use crate::replace::replace_file;
 use crate::report;
 
 impl App {
+    /// Export the latest comparison, or the one that is on its way.
     pub(super) fn export(&mut self, ctx: &Context, frame: &Frame, what: Export) {
+        if !self.comparer.is_idle() {
+            self.waiting_export = Some(what);
+            return;
+        }
         let Some(comparison) = self.model.comparison.clone() else {
             return;
         };

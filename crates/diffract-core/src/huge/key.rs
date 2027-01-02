@@ -2,23 +2,7 @@
 
 use crate::diff::Cmp;
 use crate::json::{raw_json, Decimal, Node, Value};
-
-pub(super) fn lookup<'n>(n: &'n Node, field: &str) -> Option<&'n Node> {
-    if let Value::Object(m) = &n.value {
-        if let Some(x) = m.iter().rev().find(|x| x.key == field) {
-            return Some(&x.node);
-        }
-    }
-    let mut cur = n;
-    for part in field.split('.') {
-        cur = match &cur.value {
-            Value::Object(m) => &m.iter().rev().find(|x| x.key == part)?.node,
-            Value::Array(a) => a.get(part.parse::<usize>().ok()?)?,
-            _ => return None,
-        };
-    }
-    Some(cur)
-}
+use crate::sort::lookup;
 
 /// Numbers as bytes that sort like the numbers, exact at any size.
 fn number_bytes(d: &Decimal, out: &mut Vec<u8>) {

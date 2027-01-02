@@ -1,14 +1,17 @@
 //! Comparing two texts, and what can be asked of the result.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::diff::{self, KindCounts, Options};
+use crate::compare::Differences;
+use crate::diff::{self, Display, KindCounts, Options};
 use crate::groups::Groups;
 use crate::json::{Node, ParseError};
 use crate::render::{self, Filter, Layout};
 use crate::side::{Side, Sides};
-use crate::table::{self, ArrayId, ArrayInfo, Table};
-use crate::{compare_nodes, decode, parse, patch_to_string, sort, Comparison};
+use crate::table::{self, ArrayId, Arrays, Table};
+use crate::{decode, parse, patch_to_string, sort, Comparison};
 
 /// What one input text holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,18 +39,56 @@ pub struct Outcome {
 
 /// Compare two JSON texts.
 pub fn compare(left: &str, right: &str, opts: &Options) -> Outcome {
+    compare_unless(&AtomicBool::new(false), left, right, opts)
+        .expect("only a stopped comparison has no result")
+}
+
+/// Compare two JSON texts. Returns nothing soon after `stop` was set.
+pub fn compare_unless(
+    stop: &AtomicBool,
+    left: &str,
+    right: &str,
+    opts: &Options,
+) -> Option<Outcome> {
+    let is_stopped = || stop.load(Ordering::Relaxed);
     let started = Instant::now();
     let (left, left_document) = read(left, opts);
+    if is_stopped() {
+        return None;
+    }
     let (right, right_document) = read(right, opts);
     let session = match (left, right) {
-        (Some(left), Some(right)) => Some(Session::new(left, right, opts)),
+        _ if is_stopped() => return None,
+        (Some(left), Some(right)) => Some(Session::new(left, right, opts, stop)?),
         _ => None,
     };
-    Outcome {
+    Some(Outcome {
         documents: Sides::new(left_document, right_document),
         session,
         elapsed: started.elapsed(),
+    })
+}
+
+impl Outcome {
+    /// The same comparison laid out in another way, without comparing again.
+    pub fn displayed(&self, display: &Display) -> Outcome {
+        Outcome {
+            documents: self.documents.clone(),
+            session: self.session.as_ref().map(|s| s.displayed(display)),
+            elapsed: self.elapsed,
+        }
     }
+}
+
+/// Make a parsed document ready for comparing. `before_sorting` sees it in its
+/// real order.
+pub(crate) fn prepare(tree: &mut Node, opts: &Options, before_sorting: impl FnOnce(&Node)) {
+    if opts.decode_strings {
+        decode::decode_tree(tree);
+    }
+    before_sorting(tree);
+    // What is wrong with the rules is the same for every document.
+    sort::apply(tree, &opts.sort_rules);
 }
 
 /// One parsed document, decoded and sorted as the options ask.
@@ -56,7 +97,6 @@ struct Input {
     /// With sort rules on: the document in its real order, because a patch
     /// has to apply to that.
     unsorted: Option<Node>,
-    sort_errors: Vec<String>,
 }
 
 fn read(text: &str, opts: &Options) -> (Option<Input>, Document) {
@@ -67,16 +107,11 @@ fn read(text: &str, opts: &Options) -> (Option<Input>, Document) {
         Ok(tree) => tree,
         Err(e) => return (None, Document::Invalid(e)),
     };
-    if opts.decode_strings {
-        decode::decode_tree(&mut tree);
-    }
-    let unsorted = (!opts.sort_rules.is_empty()).then(|| tree.clone());
-    let sort_errors = sort::apply(&mut tree, &opts.sort_rules);
-    let input = Input {
-        tree,
-        unsorted,
-        sort_errors,
-    };
+    let mut unsorted = None;
+    prepare(&mut tree, opts, |tree| {
+        unsorted = (!opts.sort_rules.is_empty()).then(|| tree.clone());
+    });
+    let input = Input { tree, unsorted };
     (Some(input), Document::Valid)
 }
 
@@ -95,42 +130,82 @@ struct StoredInlineLine {
     only: Option<Side>,
 }
 
+struct Trees {
+    /// The documents as compared (after decoding and sorting).
+    compared: Sides<Node>,
+    unsorted: Option<Sides<Node>>,
+}
+
 /// A finished comparison of two valid documents.
 pub struct Session {
     pub cmp: Comparison,
     /// The visible differences by kind.
     pub counts: KindCounts,
     /// Differences that repeat across the items of an array.
-    pub groups: Groups,
+    pub groups: Arc<Groups>,
     /// In the order of the rows.
     inline: Vec<StoredInlineLine>,
-    /// The documents as compared (after decoding and sorting).
-    trees: Sides<Node>,
-    unsorted: Option<Sides<Node>>,
+    trees: Arc<Trees>,
     opts: Options,
 }
 
 impl Session {
-    fn new(left: Input, right: Input, opts: &Options) -> Session {
-        let mut cmp = compare_nodes(&left.tree, &right.tree, opts);
-        cmp.pattern_errors.extend(left.sort_errors);
-        let trees = Sides::new(left.tree, right.tree);
-        let inline = inline_lines(&cmp);
-        cmp.printed.left.finish_aligning();
-        cmp.printed.right.finish_aligning();
-        let visible = cmp.changes.iter().zip(&cmp.hidden);
-        Session {
-            counts: KindCounts::of(visible.filter(|(_, hidden)| !**hidden).map(|(c, _)| c)),
-            groups: Groups::find(&cmp.changes, &trees),
-            inline,
-            trees,
+    fn new(left: Input, right: Input, opts: &Options, stop: &AtomicBool) -> Option<Session> {
+        let found = Differences::find(&left.tree, &right.tree, opts, Some(stop));
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        let trees = Trees {
+            compared: Sides::new(left.tree, right.tree),
             unsorted: left
                 .unsorted
                 .zip(right.unsorted)
                 .map(|(l, r)| Sides::new(l, r)),
-            opts: opts.clone(),
+        };
+        Some(Session::lay_out(found, Arc::new(trees), None, opts.clone()))
+    }
+
+    fn lay_out(
+        found: Differences,
+        trees: Arc<Trees>,
+        groups: Option<Arc<Groups>>,
+        opts: Options,
+    ) -> Session {
+        let Sides { left, right } = &trees.compared;
+        let mut cmp = found.lay_out(left, right, &opts);
+        let inline = inline_lines(&cmp);
+        cmp.printed.left.finish_aligning();
+        cmp.printed.right.finish_aligning();
+        let find = || Arc::new(Groups::find(&cmp.changes, &trees.compared));
+        let groups = groups.unwrap_or_else(find);
+        let visible = cmp.changes.iter().zip(&cmp.hidden);
+        Session {
+            counts: KindCounts::of(visible.filter(|(_, hidden)| !**hidden).map(|(c, _)| c)),
+            groups,
+            inline,
+            trees,
+            opts,
             cmp,
         }
+    }
+
+    fn displayed(&self, display: &Display) -> Session {
+        let opts = Options {
+            display: display.clone(),
+            ..self.opts.clone()
+        };
+        let found = Differences::of(&self.cmp);
+        Session::lay_out(found, self.trees.clone(), Some(self.groups.clone()), opts)
+    }
+
+    pub fn options(&self) -> &Options {
+        &self.opts
+    }
+
+    /// The items of some array of the right document are shown in another
+    /// order than it has them, next to their counterparts.
+    pub fn is_lined_up(&self) -> bool {
+        !self.cmp.hints.arrays.is_empty()
     }
 
     pub fn hidden_count(&self) -> usize {
@@ -166,14 +241,17 @@ impl Session {
     /// is on. Strings that were decoded for the comparison stay strings, so
     /// this is the document's own data.
     pub fn shown_text(&self, side: Side) -> String {
-        let tree = &self.trees[side];
-        let filter = self
-            .cmp
-            .filtering
-            .then(|| Filter::build(tree, &self.opts.filter_query, self.opts.filter_mode));
+        let tree = &self.trees.compared[side];
+        let filter = self.cmp.filtering.then(|| {
+            Filter::build(
+                tree,
+                &self.opts.display.filter_query,
+                self.opts.display.filter_mode,
+            )
+        });
         let layout = Layout {
-            indent: self.opts.indent,
-            sort_keys: self.opts.sort_keys,
+            indent: self.opts.display.indent,
+            sort_keys: self.opts.display.sort_keys,
             hints: (side == Side::Right).then_some(&self.cmp.hints),
             filter: filter.as_ref(),
             raw: true,
@@ -183,7 +261,7 @@ impl Session {
 
     /// JSON Patch that turns the real Original into the Modified.
     pub fn patch(&self) -> String {
-        match &self.unsorted {
+        match &self.trees.unsorted {
             Some(real) => {
                 let (cmp, _) = diff::Cmp::new(&self.opts);
                 patch_to_string(&diff::diff(&real.left, &real.right, &cmp).patch)
@@ -223,14 +301,14 @@ impl Session {
         self.cmp.rows.get(row)?.line(side)
     }
 
-    /// Arrays of objects in either document, largest first.
-    pub fn arrays(&self) -> Vec<ArrayInfo> {
+    /// The largest arrays of objects in either document.
+    pub fn arrays(&self) -> Arrays {
         const MOST: usize = 500;
-        table::arrays(&self.trees, &self.cmp.array_paths, MOST)
+        table::arrays(&self.trees.compared, &self.cmp.array_paths, MOST)
     }
 
     pub fn table(&self, id: &ArrayId) -> Option<Table> {
-        table::build(&self.trees, &self.opts, &self.cmp, id)
+        table::build(&self.trees.compared, &self.opts, &self.cmp, id)
     }
 }
 

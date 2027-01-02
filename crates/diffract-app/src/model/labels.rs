@@ -2,7 +2,7 @@
 
 use diffract_core::groups::Group;
 use diffract_core::path::{display, generalize, parse_display, OwnedSeg, Seg};
-use diffract_core::{Change, ChangeKind};
+use diffract_core::{Change, ChangeKind, ParseError};
 
 use crate::format::count;
 
@@ -34,6 +34,13 @@ pub fn path_label(path: &str) -> &str {
     } else {
         path
     }
+}
+
+pub fn describe_error(error: &ParseError) -> String {
+    format!(
+        "Line {}, column {}: {}",
+        error.line, error.column, error.message
+    )
 }
 
 /// "Changed in 412 of 1,000 items"
@@ -89,6 +96,14 @@ pub fn value_parts(change: &Change) -> Vec<(Part, String)> {
     let place = |path: &Option<String>| path_label(path.as_deref().unwrap_or("")).to_string();
     let old = || (Part::Old, text(&change.left_value));
     let new = || (Part::New, text(&change.right_value));
+    let change_of_value = || {
+        let (old, new) = brief(&text(&change.left_value), &text(&change.right_value));
+        [
+            (Part::Old, old),
+            (Part::Link, " to ".into()),
+            (Part::New, new),
+        ]
+    };
     let to = || (Part::Link, " to ".to_string());
     let mut parts = match change.kind {
         ChangeKind::Added => return vec![new()],
@@ -98,13 +113,14 @@ pub fn value_parts(change: &Change) -> Vec<(Part, String)> {
             let from = (Part::Old, place(&change.left_path));
             return vec![from, to(), (Part::New, place(&change.right_path))];
         }
-        ChangeKind::Modified => vec![old(), to(), new()],
+        ChangeKind::Modified => change_of_value().into(),
         ChangeKind::Renamed => {
             let from = (Part::Key, text(&change.left_key));
             let mut parts = vec![from, to(), (Part::Key, text(&change.right_key))];
             let is_scalar = !text(&change.left_value).starts_with(['[', '{']);
             if change.value_changed && is_scalar {
-                parts.extend([(Part::Link, ", ".into()), old(), to(), new()]);
+                parts.push((Part::Link, ", ".into()));
+                parts.extend(change_of_value());
             }
             parts
         }
@@ -113,6 +129,34 @@ pub fn value_parts(change: &Change) -> Vec<(Part, String)> {
         parts.push((Part::Delta, format!("  {delta}")));
     }
     parts
+}
+
+/// Two values on one line, so that what differs is seen even when they are
+/// long.
+fn brief(old: &str, new: &str) -> (String, String) {
+    /// Longer old values leave no room for the new one.
+    const LONG: usize = 24;
+    /// Shown of what is the same.
+    const BEFORE: usize = 6;
+    if old.chars().take(LONG + 1).count() <= LONG {
+        return (old.into(), new.into());
+    }
+    let same = old.chars().zip(new.chars()).take_while(|(a, b)| a == b);
+    let skipped = same.count().saturating_sub(BEFORE);
+    let cut = |text: &str, most: usize| {
+        let mut rest = text.chars().skip(skipped);
+        let mut shown: String = if skipped > 0 {
+            "…".into()
+        } else {
+            String::new()
+        };
+        shown.extend(rest.by_ref().take(most));
+        if rest.next().is_some() {
+            shown.push('…');
+        }
+        shown
+    };
+    (cut(old, LONG - 4), cut(new, 200))
 }
 
 /// A sort rule that would line up the array a difference is in.
@@ -153,6 +197,18 @@ mod tests {
             field: "unit price".into(),
         };
         assert_eq!(suggestions, [Some(line), None]);
+    }
+
+    #[test]
+    fn long_values_show_what_differs() {
+        assert_eq!(brief("short", "a"), ("short".into(), "a".into()));
+        let text = |end: &str| format!("\"{} {end}\"", "word ".repeat(20));
+        let (old, new) = brief(&text("old"), &text("new"));
+        assert_eq!(old, "…word  old\"");
+        assert_eq!(new, "…word  new\"");
+        let (old, new) = brief(&"a".repeat(100), "b");
+        assert_eq!(old, format!("{}…", "a".repeat(20)));
+        assert_eq!(new, "b");
     }
 
     #[test]

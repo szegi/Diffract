@@ -1,7 +1,7 @@
 //! The comparison options as the person sets them.
 
 use diffract_core::sort::{SortAs, SortRule, SortTarget};
-use diffract_core::{render, Options};
+use diffract_core::{render, Display, Options};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -159,6 +159,17 @@ impl FilterMode {
     }
 }
 
+impl FilterMode {
+    /// What has to contain the text.
+    pub fn noun(self) -> &'static str {
+        match self {
+            FilterMode::Both => "property name or value",
+            FilterMode::Keys => "property name",
+            FilterMode::Values => "value",
+        }
+    }
+}
+
 impl From<FilterMode> for render::FilterMode {
     fn from(mode: FilterMode) -> render::FilterMode {
         match mode {
@@ -196,7 +207,6 @@ impl OptionSettings {
         let match_key = self.array_match_key.trim();
         Options {
             ignore_key_order: self.ignore_key_order,
-            sort_keys: self.sort_keys,
             ignore_array_order: self.ignore_array_order,
             array_match_key: (!match_key.is_empty()).then(|| match_key.to_string()),
             ignore_paths: self.ignore_paths.lines().map(String::from).collect(),
@@ -205,14 +215,17 @@ impl OptionSettings {
             number_tolerance: self.tolerance().unwrap_or(0.0),
             null_equals_missing: self.null_equals_missing,
             lenient: self.lenient,
-            indent: self.indent.width(),
-            filter_query: filter.query.clone(),
-            filter_mode: filter.mode.into(),
             sort_rules: self.active_sort_rules().map(|r| r.to_core()).collect(),
             ignore_invisible: self.ignore_invisible,
             decode_strings: self.decode_strings,
             detect_moves: self.detect_moves,
             detect_renames: self.detect_renames,
+            display: Display {
+                sort_keys: self.sort_keys,
+                indent: self.indent.width(),
+                filter_query: filter.query.clone(),
+                filter_mode: filter.mode.into(),
+            },
         }
     }
 
@@ -260,37 +273,76 @@ impl OptionSettings {
     /// change the result, so it does not count.
     pub fn changed_count(&self) -> usize {
         let d = OptionSettings::default();
+        // Names every option, so that a new one is not forgotten here.
+        let OptionSettings {
+            ignore_key_order,
+            sort_keys,
+            ignore_array_order,
+            detect_moves,
+            detect_renames,
+            array_match_key,
+            ignore_case,
+            trim_strings,
+            null_equals_missing,
+            ignore_invisible,
+            decode_strings,
+            number_tolerance,
+            ignore_paths,
+            lenient,
+            sort_rules: _,
+            indent: _,
+        } = self;
         let changed = [
-            self.ignore_key_order != d.ignore_key_order,
-            self.sort_keys != d.sort_keys,
-            self.ignore_array_order != d.ignore_array_order,
-            self.detect_moves != d.detect_moves,
-            self.detect_renames != d.detect_renames,
-            self.array_match_key != d.array_match_key,
-            self.ignore_case != d.ignore_case,
-            self.trim_strings != d.trim_strings,
-            self.null_equals_missing != d.null_equals_missing,
-            self.ignore_invisible != d.ignore_invisible,
-            self.decode_strings != d.decode_strings,
-            self.number_tolerance != d.number_tolerance,
-            self.ignore_paths != d.ignore_paths,
+            *ignore_key_order != d.ignore_key_order,
+            *sort_keys != d.sort_keys,
+            *ignore_array_order != d.ignore_array_order,
+            *detect_moves != d.detect_moves,
+            *detect_renames != d.detect_renames,
+            *array_match_key != d.array_match_key,
+            *ignore_case != d.ignore_case,
+            *trim_strings != d.trim_strings,
+            *null_equals_missing != d.null_equals_missing,
+            *ignore_invisible != d.ignore_invisible,
+            *decode_strings != d.decode_strings,
+            *number_tolerance != d.number_tolerance,
+            *ignore_paths != d.ignore_paths,
+            *lenient != d.lenient,
             self.active_sort_rules().next().is_some(),
-            self.lenient != d.lenient,
         ];
         changed.into_iter().filter(|changed| *changed).count()
     }
 
     /// Everything that shapes the result, in words.
     pub fn describe(&self) -> Vec<String> {
+        // Names every option, so that a new one is not forgotten here.
+        let OptionSettings {
+            ignore_key_order,
+            // Only how the result looks.
+            sort_keys: _,
+            indent: _,
+            ignore_array_order,
+            detect_moves,
+            detect_renames,
+            array_match_key,
+            ignore_case,
+            trim_strings,
+            null_equals_missing,
+            ignore_invisible,
+            decode_strings,
+            number_tolerance: _,
+            ignore_paths: _,
+            sort_rules: _,
+            lenient,
+        } = self;
         let count =
             |n: usize, one: &str, many: &str| (n > 0).then(|| crate::format::counted(n, one, many));
         let when = |on: bool, text: &str| on.then(|| text.to_string());
-        let match_key = self.array_match_key.trim();
+        let match_key = array_match_key.trim();
         let tolerance = self.tolerance();
         [
-            when(self.ignore_key_order, "Property order ignored"),
-            when(!self.ignore_key_order, "Property order compared"),
-            when(self.ignore_array_order, "Array order ignored"),
+            when(*ignore_key_order, "Property order ignored"),
+            when(!ignore_key_order, "Property order compared"),
+            when(*ignore_array_order, "Array order ignored"),
             (!match_key.is_empty()).then(|| format!("Items matched by {match_key}")),
             count(
                 self.ignored_paths().count(),
@@ -298,15 +350,15 @@ impl OptionSettings {
                 "ignored paths",
             ),
             count(self.active_sort_rules().count(), "sort rule", "sort rules"),
-            when(self.ignore_case, "Case ignored"),
-            when(self.trim_strings, "Outer spaces ignored"),
-            when(self.null_equals_missing, "Null equals missing"),
-            when(self.ignore_invisible, "Invisible characters ignored"),
+            when(*ignore_case, "Case ignored"),
+            when(*trim_strings, "Outer spaces ignored"),
+            when(*null_equals_missing, "Null equals missing"),
+            when(*ignore_invisible, "Invisible characters ignored"),
             tolerance.map(|t| format!("Numbers within {t} equal")),
-            when(!self.detect_moves, "Moves not detected"),
-            when(!self.detect_renames, "Renames not detected"),
-            when(!self.decode_strings, "Strings not decoded"),
-            when(self.lenient, "Comments allowed"),
+            when(!detect_moves, "Moves not detected"),
+            when(!detect_renames, "Renames not detected"),
+            when(!decode_strings, "Strings not decoded"),
+            when(*lenient, "Comments allowed"),
         ]
         .into_iter()
         .flatten()

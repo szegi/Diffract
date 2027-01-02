@@ -2,7 +2,7 @@ use diffract_core::Side;
 use eframe::egui::{Align, Color32, Frame, Label, Layout, Margin, RichText, Ui};
 
 use crate::format::{count, counted};
-use crate::model::{FilterMode, Model};
+use crate::model::{FilterMode, Model, View, MOST_MARKS};
 use crate::theme::{palette, SMALL_SIZE, TINY_SIZE};
 
 pub fn show(ui: &mut Ui, model: &Model) {
@@ -26,6 +26,16 @@ pub fn show(ui: &mut Ui, model: &Model) {
                     let ms = comparison.outcome().elapsed.as_millis();
                     ui.label(quiet(format!("Compared in {} ms", count(ms))));
                     ui.add_space(6.0);
+                }
+                if let Some(comparison) = &model.comparison {
+                    let marks = &comparison.marks;
+                    let is_cut = |side: Side| marks[side].len() >= MOST_MARKS;
+                    let is_cut = Side::BOTH.into_iter().any(is_cut);
+                    if is_cut && model.settings.view == View::Edit {
+                        let lines = count(MOST_MARKS);
+                        let text = format!("Only {lines} lines are marked");
+                        flag(ui, &text, p.raised, p.muted);
+                    }
                 }
                 for text in model.settings.options.describe().iter().rev() {
                     flag(ui, text, p.raised, p.muted);

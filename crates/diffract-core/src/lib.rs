@@ -28,12 +28,12 @@ mod transform;
 mod unitab;
 
 pub use compare::{compare_nodes, Comparison};
-pub use diff::{Change, ChangeKind, KindCounts, Options};
+pub use diff::{Change, ChangeKind, Display, KindCounts, Options};
 pub use input::{decode_text, encode_text, with_big_stack, Encoding};
 pub use json::{ParseError, ParseOptions};
-pub use session::{compare, Document, InlineLine, Outcome, Session};
+pub use session::{compare, compare_unless, Document, InlineLine, Outcome, Session};
 pub use side::{Side, Sides};
-pub use transform::{patch_to_string, transform, Transform};
+pub use transform::{has_comments, patch_to_string, transform, Transform};
 
 use json::Node;
 

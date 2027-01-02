@@ -123,19 +123,18 @@ impl<'l> LinePainter<'l> {
             needle: self.needle,
             opacity: if cell.is_ignored() { 0.45 } else { 1.0 },
         };
-        ShownLine {
-            text: cell.line.text,
-            galley: painter.layout_job(look.job(cell.line.text)),
-            left: (f64::from(left + TEXT_PAD) - scrolled) as f32,
-        }
+        let left = (f64::from(left + TEXT_PAD) - scrolled) as f32;
+        ShownLine::new(painter, &look, cell.line.text, left)
     }
 
     fn paint_text(&self, painter: &Painter, area: Rect, cell: &LineCell, scrolled: f64) {
         let p = self.palette;
         let shown = self.layout(painter, area.left(), cell, scrolled);
         if let Some(part) = &cell.selected {
-            let shape = Rect::from_x_y_ranges(shown.span(part), area.y_range());
-            painter.rect_filled(shape, 0.0, p.text_selection);
+            for span in shown.spans(part) {
+                let shape = Rect::from_x_y_ranges(span, area.y_range());
+                painter.rect_filled(shape, 0.0, p.text_selection);
+            }
         }
         let ShownLine { galley, left, .. } = shown;
         let mut end = left + galley.size().x;

@@ -132,6 +132,22 @@ pub fn generalize(p: &str) -> String {
     out
 }
 
+/// The paths of everything that holds the node at a display path, from the
+/// root on.
+pub fn parents(path: &str) -> Vec<String> {
+    let mut parents = Vec::new();
+    let mut parent = String::new();
+    for seg in parse_display(path) {
+        let next = {
+            let mut next = parent.clone();
+            push_display(&mut next, seg.as_seg());
+            next
+        };
+        parents.push(std::mem::replace(&mut parent, next));
+    }
+    parents
+}
+
 /// The node at a display path, if it exists.
 pub fn find<'n>(root: &'n Node, p: &str) -> Option<&'n Node> {
     let mut cur = root;

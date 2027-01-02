@@ -1,15 +1,21 @@
 //! Formatting, minifying and sorting a document in the background.
 
-use diffract_core::{transform, with_big_stack, Side, Transform};
+use diffract_core::{has_comments, transform, with_big_stack, Side, Transform};
 use eframe::egui::Context;
 
-use super::comparing::{now, Pause, UNNOTICED_SECONDS};
+use super::comparing::Pause;
 use super::App;
 use crate::editor::{Rewrite, TextState};
 use crate::task::{Poll, Task};
 
 /// `None` when the text is like that already.
-type Finished = Result<Option<Rewrite>, String>;
+type Finished = Result<Option<Rewritten>, String>;
+
+struct Rewritten {
+    text: Rewrite,
+    /// The comments are gone: they are no part of the data.
+    lost_comments: bool,
+}
 
 #[derive(Default)]
 pub struct Rewriter(Vec<Running>);
@@ -21,7 +27,6 @@ struct Running {
     text: TextState,
     side: Side,
     how: Transform,
-    started: f64,
 }
 
 impl Rewriter {
@@ -46,8 +51,7 @@ impl Rewriter {
 
     /// It is taking long enough to say so.
     pub fn is_busy(&self, ctx: &Context) -> bool {
-        let is_noticed = |r: &Running| now(ctx) - r.started >= UNNOTICED_SECONDS;
-        self.0.iter().any(is_noticed)
+        self.0.iter().any(|running| running.task.is_noticed(ctx))
     }
 
     #[cfg(test)]
@@ -74,16 +78,17 @@ impl App {
             let changed = with_big_stack(|| transform(&text, how, &options))?;
             let changed = changed
                 .map_err(|error| format!("{} isn't valid JSON: {}", side.name(), error.message))?;
-            Ok((changed != text).then(|| Rewrite::new(changed)))
+            Ok((changed != text).then(|| Rewritten {
+                text: Rewrite::new(changed),
+                lost_comments: options.lenient && has_comments(&text),
+            }))
         });
         self.rewriter.0.push(Running {
             task,
             text: state,
             side,
             how,
-            started: now(ctx),
         });
-        ctx.request_repaint_after_secs(UNNOTICED_SECONDS as f32);
     }
 
     pub(super) fn receive_rewrites(&mut self, ctx: &Context) {
@@ -108,14 +113,26 @@ impl App {
             self.toasts.show(message);
             return;
         };
+        let lost_comments = rewrite.as_ref().is_some_and(|r| r.lost_comments);
         if let Some(rewrite) = rewrite {
             // One step of the editor's own undo.
-            self.model.documents[side].editor.rewrite(rewrite);
+            self.model.documents[side].editor.rewrite(rewrite.text);
             self.check_undo_offer();
             self.compare(ctx, Pause::None);
         }
-        if running.how == Transform::Sort {
-            self.toasts.show(format!("{} sorted", side.name()));
+        let done = match running.how {
+            Transform::Format => "formatted",
+            Transform::Minify => "minified",
+            Transform::Sort => "sorted",
+        };
+        let message = format!("{} {done}", side.name());
+        if lost_comments {
+            let message = format!(
+                "{message} without its comments. Press Ctrl+Z in the editor to bring them back"
+            );
+            self.toasts.show(message);
+        } else if running.how == Transform::Sort {
+            self.toasts.show(message);
         }
     }
 }

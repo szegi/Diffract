@@ -4,7 +4,14 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui::Context;
 
-pub struct Task<T>(Receiver<T>);
+/// Work faster than this shows no activity.
+const UNNOTICED_SECONDS: f64 = 0.25;
+
+pub struct Task<T> {
+    result: Receiver<T>,
+    /// In the interface's time.
+    started: f64,
+}
 
 pub enum Poll<T> {
     Running,
@@ -16,20 +23,29 @@ pub enum Poll<T> {
 impl<T: Send + 'static> Task<T> {
     pub fn spawn(ctx: &Context, work: impl FnOnce() -> T + Send + 'static) -> Task<T> {
         let (send, receive) = mpsc::channel();
-        let ctx = ctx.clone();
+        let wake = Wake(ctx.clone());
         std::thread::spawn(move || {
             // Wakes the interface even when the work panics. (Locals are
             // dropped last to first, so `send` is closed by then.)
-            let _wake = Wake(ctx);
+            let _wake = wake;
             let send = send;
             // The receiver is gone when the result is no longer wanted.
             let _ = send.send(work());
         });
-        Task(receive)
+        ctx.request_repaint_after_secs(UNNOTICED_SECONDS as f32);
+        Task {
+            result: receive,
+            started: ctx.input(|i| i.time),
+        }
+    }
+
+    /// It is taking long enough to say so.
+    pub fn is_noticed(&self, ctx: &Context) -> bool {
+        ctx.input(|i| i.time) - self.started >= UNNOTICED_SECONDS
     }
 
     pub fn poll(&self) -> Poll<T> {
-        match self.0.try_recv() {
+        match self.result.try_recv() {
             Ok(result) => Poll::Done(result),
             Err(TryRecvError::Empty) => Poll::Running,
             Err(TryRecvError::Disconnected) => Poll::Failed,

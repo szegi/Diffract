@@ -149,7 +149,7 @@ fn code(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::model::{Comparison, Content, Document};
-    use diffract_core::Options;
+    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn lists_differences_in_a_table() {
@@ -165,7 +165,8 @@ mod tests {
             });
         }
         model.settings.options.sort_array("items", "id");
-        let comparison = Comparison::run(texts[0], texts[1], &Options::default());
+        let stop = AtomicBool::new(false);
+        let comparison = Comparison::run(&stop, texts[0], texts[1], model.inputs()).unwrap();
         let report = build(&model, comparison.session().unwrap());
         assert!(report.contains("| 1 | 0 | 1 | 0 | 0 | 0 | 2 |"), "{report}");
         assert!(

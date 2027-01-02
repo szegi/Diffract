@@ -7,8 +7,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::diff::{self, Change, ChangeKind, Cmp, KindCounts, Options};
 use crate::json::{compact, Node};
-use crate::path::{find, parse_display, OwnedSeg};
-use crate::{decode, parse, sort};
+use crate::path::{find, parents, parse_display, OwnedSeg};
+use crate::session::prepare;
+use crate::{parse, sort};
 
 const MAX_ROWS: usize = 20_000;
 
@@ -29,6 +30,29 @@ pub struct Cell {
     pub full: Option<u64>,
 }
 
+impl Cell {
+    /// Nothing of the baseline's value is left.
+    fn replaces_all(&self) -> bool {
+        matches!(self.kind, ChangeKind::Removed | ChangeKind::Modified)
+    }
+
+    fn gone() -> Cell {
+        Cell {
+            kind: ChangeKind::Removed,
+            text: None,
+            full: None,
+        }
+    }
+
+    fn changed_inside() -> Cell {
+        Cell {
+            kind: ChangeKind::Modified,
+            text: Some("changed inside".into()),
+            full: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Row {
     pub path: String,
@@ -46,12 +70,15 @@ pub struct Matrix {
     pub rows: Vec<Row>,
     /// There were more rows than this can hold.
     pub truncated: bool,
+    /// Ignored paths and sort rules that were not understood.
+    pub rule_errors: Vec<String>,
 }
 
 /// Fails when the baseline is not valid JSON.
 pub fn compare_many(baseline: &str, targets: &[Target], opts: &Options) -> Result<Matrix, String> {
     let baseline = read(baseline, opts).map_err(|e| format!("Original: {e}"))?;
-    let (cmp, _) = Cmp::new(opts);
+    let (cmp, mut rule_errors) = Cmp::new(opts);
+    rule_errors.extend(sort::rule_errors(&opts.sort_rules));
     let mut rows = Rows::new(targets.len());
     let outcomes = targets
         .iter()
@@ -65,10 +92,12 @@ pub fn compare_many(baseline: &str, targets: &[Target], opts: &Options) -> Resul
             Ok(KindCounts::of(&changes))
         })
         .collect();
+    rows.fill_in_from_parents();
     let mut matrix = Matrix {
         targets: outcomes,
         rows: rows.rows,
         truncated: rows.truncated,
+        rule_errors,
     };
     matrix
         .rows
@@ -78,10 +107,7 @@ pub fn compare_many(baseline: &str, targets: &[Target], opts: &Options) -> Resul
 
 fn read(text: &str, opts: &Options) -> Result<Node, String> {
     let mut document = parse(text, opts.lenient).map_err(|e| e.to_string())?;
-    if opts.decode_strings {
-        decode::decode_tree(&mut document);
-    }
-    sort::apply(&mut document, &opts.sort_rules);
+    prepare(&mut document, opts, |_| {});
     Ok(document)
 }
 
@@ -135,6 +161,33 @@ impl Rows {
         }
     }
 
+    /// What happened to an object or array also counts for the rows of its
+    /// properties and items, and the other way round.
+    fn fill_in_from_parents(&mut self) {
+        let mut found = Vec::new();
+        for (child, row) in self.rows.iter().enumerate() {
+            for parent in parents(&row.path) {
+                let Some(&parent) = self.at.get(&(false, parent)) else {
+                    continue;
+                };
+                for target in 0..self.target_count {
+                    let (above, below) = (&self.rows[parent].cells[target], &row.cells[target]);
+                    match (above, below) {
+                        // It went away together with what held it.
+                        (Some(above), None) if above.replaces_all() && !row.added => {
+                            found.push((child, target, Cell::gone()));
+                        }
+                        (None, Some(_)) => found.push((parent, target, Cell::changed_inside())),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        for (row, target, cell) in found {
+            self.rows[row].cells[target].get_or_insert(cell);
+        }
+    }
+
     /// The row of a path, made on first use; `None` when there is no room.
     fn row_for(&mut self, added: bool, path: &str) -> Option<&mut Row> {
         let key = (added, path.to_string());
@@ -168,6 +221,10 @@ fn fingerprint(change: &Change, document: &Node) -> Option<u64> {
 /// What a target has instead of the baseline's value.
 fn describe(change: &Change) -> Option<String> {
     let value = change.right_value.as_deref();
+    if let (Some(value), Some(notes)) = (value, &change.invisible) {
+        // It looks the same as the baseline's.
+        return Some(format!("{value} ({})", notes.join("; ")));
+    }
     match change.kind {
         ChangeKind::Removed => None,
         ChangeKind::Added | ChangeKind::Modified => value.map(String::from),
@@ -273,6 +330,56 @@ mod tests {
             .collect();
         assert_eq!(kinds, [ChangeKind::Removed, ChangeKind::Added]);
         assert_eq!(matrix.rows[0].cells[0].as_ref().unwrap().text, None);
+    }
+
+    #[test]
+    fn rules_that_are_not_understood_are_reported() {
+        let options = Options {
+            ignore_paths: vec!["a[".into()],
+            sort_rules: vec![sort::SortRule {
+                path: "b[".into(),
+                target: sort::SortTarget::Keys,
+                sort_as: sort::SortAs::Auto,
+                descending: false,
+            }],
+            ..Options::default()
+        };
+        let matrix = compare_many("{}", &[], &options).unwrap();
+        assert_eq!(matrix.rule_errors.len(), 2, "{:?}", matrix.rule_errors);
+    }
+
+    #[test]
+    fn a_difference_that_cannot_be_seen_is_named() {
+        let targets = [target("t", "{\"a\":\"x\u{200B}y\"}")];
+        let matrix = compare_many(r#"{"a":"xy"}"#, &targets, &Options::default()).unwrap();
+        let cell = matrix.rows[0].cells[0].as_ref().unwrap();
+        assert!(cell.text.as_ref().unwrap().contains("zero"), "{cell:?}");
+    }
+
+    #[test]
+    fn a_removed_parent_counts_for_what_it_held() {
+        let baseline = r#"{"a":{"b":1,"c":2},"d":{"e":1}}"#;
+        let targets = [
+            target("gone", "{}"),
+            target("inside", r#"{"a":{"b":9,"c":2},"d":{"e":2}}"#),
+            target("replaced", r#"{"a":5,"d":{"e":1}}"#),
+        ];
+        let matrix = compare_many(baseline, &targets, &Options::default()).unwrap();
+        let paths: Vec<&str> = matrix.rows.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(paths, ["a", "a.b", "d", "d.e"]);
+        let removed = Some(Cell::gone());
+        let inside = Some(Cell::changed_inside());
+        let changed = |text| cell(ChangeKind::Modified, text);
+        let cells: Vec<_> = matrix.rows.into_iter().map(|row| row.cells).collect();
+        assert_eq!(
+            cells,
+            [
+                vec![removed.clone(), inside.clone(), changed("5")],
+                vec![removed.clone(), changed("9"), removed.clone()],
+                vec![removed.clone(), inside, None],
+                vec![removed, changed("2"), None],
+            ]
+        );
     }
 
     #[test]

@@ -71,7 +71,7 @@ impl<'a, 'o> Walk<'a, 'o> {
     }
 
     pub(super) fn node(&mut self, l: &'a Node, r: &'a Node, lspan: Span, rspan: Span) {
-        if self.ignored_l() || self.ignored_r() {
+        if self.cmp.is_stopped() || self.ignored_l() || self.ignored_r() {
             return;
         }
         if l.decoded.as_ref().map(|d| d.kind) != r.decoded.as_ref().map(|d| d.kind) {

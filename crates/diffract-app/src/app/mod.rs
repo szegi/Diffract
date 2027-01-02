@@ -72,6 +72,8 @@ pub struct App {
     focused_side: Side,
     /// The path of a difference to jump to when the next comparison is done.
     select_after_comparing: Option<String>,
+    /// What to export when the next comparison is done.
+    waiting_export: Option<Export>,
     smoke_file: Option<PathBuf>,
 }
 
@@ -113,6 +115,7 @@ impl App {
             closing: Closing::default(),
             focused_side: Side::Left,
             select_after_comparing: None,
+            waiting_export: None,
             smoke_file: start.smoke_file,
         };
         app.compare(ctx, Pause::None);
@@ -132,10 +135,19 @@ impl App {
         for event in self.files.poll() {
             self.handle_file_event(ctx, frame, event);
         }
+        self.model.is_opening = self.files.is_reading();
         self.receive_rewrites(ctx);
         match self.comparer.update(ctx, &self.model) {
-            Some(Ok(comparison)) => self.show_comparison(comparison),
-            Some(Err(error)) => self.toasts.show(format!("Comparison failed: {error}")),
+            Some(Ok(comparison)) => {
+                self.show_comparison(comparison);
+                if let Some(what) = self.waiting_export.take() {
+                    self.export(ctx, frame, what);
+                }
+            }
+            Some(Err(error)) => {
+                self.waiting_export = None;
+                self.toasts.show(format!("Comparison failed: {error}"));
+            }
             None => {}
         }
     }
@@ -155,15 +167,10 @@ impl App {
         let status = Panel::bottom("status").frame(Fill::NONE);
         status.show(ui, |ui| show_status_bar(ui, &self.model));
 
-        let most = (ui.available_width() * 0.6).max(LEAST_SIDEBAR);
-        let sidebar = Panel::right("sidebar")
-            .frame(Fill::NONE)
-            .default_size(self.model.settings.sidebar_width)
-            .size_range(LEAST_SIDEBAR..=most);
-        let sidebar = sidebar.show(ui, |ui| {
-            self.sidebar.show(ui, &mut self.model, actions);
-        });
-        self.model.settings.sidebar_width = sidebar.response.rect.width().round();
+        // The large files have differences of their own.
+        if self.model.settings.view != View::Large {
+            self.draw_sidebar(ui, actions);
+        }
 
         let background = Fill::new().fill(theme::palette(ui).bg);
         let stage = CentralPanel::no_frame().frame(background).show(ui, |ui| {
@@ -175,10 +182,28 @@ impl App {
         } else {
             self.handle_drops(ui.ctx(), frame, stage);
         }
-        if self.comparer.is_busy(ui.ctx()) || self.rewriter.is_busy(ui.ctx()) {
+        let ctx = ui.ctx();
+        let is_view_busy = match self.model.settings.view {
+            View::Table => self.table.is_busy(ctx),
+            View::Many => self.many.is_busy(ctx),
+            _ => false,
+        };
+        if is_view_busy || self.comparer.is_busy(ctx) || self.rewriter.is_busy(ctx) {
             paint_activity(ui, stage);
         }
         self.toasts.draw(ui.ctx(), actions);
+    }
+
+    fn draw_sidebar(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
+        let most = (ui.available_width() * 0.6).max(LEAST_SIDEBAR);
+        let sidebar = Panel::right("sidebar")
+            .frame(Fill::NONE)
+            .default_size(self.model.settings.sidebar_width)
+            .size_range(LEAST_SIDEBAR..=most);
+        let sidebar = sidebar.show(ui, |ui| {
+            self.sidebar.show(ui, &mut self.model, actions);
+        });
+        self.model.settings.sidebar_width = sidebar.response.rect.width().round();
     }
 
     fn draw_view(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {

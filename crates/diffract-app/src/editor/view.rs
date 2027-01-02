@@ -10,7 +10,7 @@ use eframe::egui::{
 };
 
 use super::input::Page;
-use super::layout::{LinePart, Metrics};
+use super::layout::Metrics;
 use super::{Editor, Reveal, ROW};
 use crate::theme::{code_font, palette, ui_font, Palette, CODE_SIZE, UI_SIZE};
 use crate::widgets::Extent;
@@ -137,7 +137,9 @@ impl Editor {
         let line = line.min(self.buffer.line_count() - 1);
         let x = f64::from(pointer.x - view.left() - PAD_X) + self.scroll.x;
         let start = self.buffer.line_range(line).start;
-        let at = start + metrics.byte_at(self.buffer.line(line), x);
+        let text = self.buffer.line(line);
+        let part = metrics.part(text, view.x_range(), self.scroll.x);
+        let at = start + part.byte_at(text, x);
         match clicks {
             2 => self.select_word(at),
             3 => self.select_line(at),
@@ -210,16 +212,19 @@ impl Editor {
             let text = self.buffer.line(line);
             let part = metrics.part(text, view.x_range(), self.scroll.x);
             if !selected.is_empty() && selected.start <= range.end && selected.end >= range.start {
-                let x = |at: usize| {
-                    let at = at.clamp(range.start, range.end) - range.start;
-                    (left + x_in_part(&part, text, at, metrics)) as f32
-                };
-                let mut span = Rangef::new(x(selected.start), x(selected.end));
+                let inside = |at: usize| at.clamp(range.start, range.end) - range.start;
+                let bytes = inside(selected.start)..inside(selected.end);
+                let mut spans = part.spans(text, bytes);
                 if selected.end > range.end {
-                    span.max += metrics.char_width / 2.0; // the line break
+                    let end = part.x + f64::from(part.galley.size().x);
+                    let line_break = f64::from(metrics.char_width / 2.0);
+                    spans.push((end, end + line_break));
                 }
-                let shape = Rect::from_x_y_ranges(span, row.y_range());
-                painter.rect_filled(shape, 0.0, p.text_selection);
+                for (from, to) in spans {
+                    let span = Rangef::new((left + from) as f32, (left + to) as f32);
+                    let shape = Rect::from_x_y_ranges(span, row.y_range());
+                    painter.rect_filled(shape, 0.0, p.text_selection);
+                }
             }
             let y = top + (ROW - part.galley.size().y) / 2.0;
             let at = pos2((left + part.x) as f32, y);
@@ -244,7 +249,13 @@ impl Editor {
         let p = metrics.palette;
         let line = self.buffer.line_of(self.cursor.head);
         let start = self.buffer.line_range(line).start;
-        let x = metrics.x_of(self.buffer.line(line), self.cursor.head - start);
+        let text = self.buffer.line(line);
+        let part = metrics.part(text, view.x_range(), self.scroll.x);
+        let at = self.cursor.head - start;
+        if !(part.bytes.start..=part.bytes.end).contains(&at) {
+            return;
+        }
+        let x = part.x_of(text, at);
         let mut x = (f64::from(view.left() + PAD_X) - self.scroll.x + x) as f32;
         let top = self.top_of(view, line);
         let painter = ui.painter_at(view);
@@ -277,12 +288,6 @@ impl Editor {
             });
         });
     }
-}
-
-/// Like [`Metrics::x_of`], but cheap when the position is on screen anyway.
-fn x_in_part(part: &LinePart, line: &str, at: usize, metrics: &Metrics) -> f64 {
-    let is_past = at > part.bytes.end;
-    metrics.x_of(line, if is_past { part.bytes.end } else { at })
 }
 
 fn click_count(input: &eframe::egui::InputState) -> u8 {

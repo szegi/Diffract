@@ -8,6 +8,7 @@ use eframe::egui::{vec2, Color32, CursorIcon, Rect, RichText, ScrollArea, Sense,
 use super::form::{card, notice};
 use super::{ResultList, FIRST_RECORDS, MORE_RECORDS};
 use crate::app::{Action, LargeAction};
+use crate::code::append_text;
 use crate::format::{bytes, count};
 use crate::model::labels::{kind_label, path_label};
 use crate::theme::{bold_font, code_font, palette, ui_font, Palette, SMALL_SIZE, TINY_SIZE};
@@ -162,6 +163,14 @@ fn show_tiles(ui: &mut Ui, outcome: &Outcome) {
     }
 }
 
+/// "1 record is", "2 records are".
+fn records(n: u64, one: &str, many: &str) -> String {
+    match n {
+        1 => format!("1 record {one}"),
+        n => format!("{} records {many}", count(n)),
+    }
+}
+
 fn warnings(outcome: &Outcome) -> Vec<String> {
     let mut warnings = Vec::new();
     for side in Side::BOTH {
@@ -172,21 +181,21 @@ fn warnings(outcome: &Outcome) -> Vec<String> {
         }
         if file.duplicates > 0 {
             warn(format!(
-                "{} records share a key with an earlier record. Duplicates are paired in file order.",
-                count(file.duplicates)
+                "{} a key with an earlier record. Duplicates are paired in file order.",
+                records(file.duplicates, "shares", "share")
             ));
         }
         if file.no_key > 0 {
             warn(format!(
-                "{} records have no “{}” field; they are listed as added or removed.",
-                count(file.no_key),
+                "{} no “{}” field and counts as added or removed.",
+                records(file.no_key, "has", "have"),
                 outcome.key
             ));
         }
         if file.invalid > 0 {
             warn(format!(
-                "{} records are not valid JSON and were skipped. First: {}",
-                count(file.invalid),
+                "{} not valid JSON and skipped. First: {}",
+                records(file.invalid, "is", "are"),
                 file.first_error.as_deref().unwrap_or("")
             ));
         }
@@ -210,6 +219,13 @@ fn show_fields(ui: &mut Ui, fields: &[FieldCount]) {
     list.show(ui, |ui| {
         for field in fields.iter().take(MOST_FIELDS) {
             show_field(ui, field, most);
+        }
+        if fields.len() > MOST_FIELDS {
+            let text = format!(
+                "These are the {} fields that differ most often. The full report has all of them.",
+                count(MOST_FIELDS)
+            );
+            small_note(ui, &text);
         }
     });
 }
@@ -296,7 +312,7 @@ fn changes_line(p: &Palette, sample: &Sample) -> LayoutJob {
     let font = code_font(TINY_SIZE);
     let mut job = LayoutJob::default();
     let mut add = |text: &str, color: Color32| {
-        job.append(text, 0.0, TextFormat::simple(font.clone(), color));
+        append_text(&mut job, text, &TextFormat::simple(font.clone(), color));
     };
     for (index, change) in sample.changes.iter().take(MOST).enumerate() {
         if index > 0 {

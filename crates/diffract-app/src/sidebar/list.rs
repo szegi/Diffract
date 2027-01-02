@@ -7,6 +7,7 @@ use eframe::egui::{
 
 use super::Sidebar;
 use crate::app::Action;
+use crate::code::append_text;
 use crate::format::count;
 use crate::model::labels::{change_label, group_label, path_label, value_parts, Part};
 use crate::model::{ListRow, Model};
@@ -99,7 +100,7 @@ impl Sidebar {
             response.request_focus();
             actions.push(match row {
                 ListRow::Group(group) => Action::ToggleGroup(*group),
-                ListRow::Change { change, .. } => Action::Select(*change),
+                ListRow::Change { change, .. } => Action::Select(comparison.change_id(*change)),
             });
         }
         response.on_hover_text_at_pointer(path_label(painter.path(*row)));
@@ -112,6 +113,8 @@ fn handle_keys(ui: &Ui, id: eframe::egui::Id, model: &Model, actions: &mut Vec<A
         ..EventFilter::default()
     };
     ui.memory_mut(|m| m.set_focus_lock_filter(id, arrows));
+    let selected = model.changes.selected();
+    let selected = selected.and_then(|index| model.change_id(index));
     ui.input(|i| {
         if !i.modifiers.is_none() {
             return;
@@ -121,7 +124,7 @@ fn handle_keys(ui: &Ui, id: eframe::egui::Id, model: &Model, actions: &mut Vec<A
             (Key::ArrowUp, Some(Action::Step(-1))),
             (Key::Home, Some(Action::SelectFirst)),
             (Key::End, Some(Action::SelectLast)),
-            (Key::Enter, model.changes.selected().map(Action::Select)),
+            (Key::Enter, selected.map(Action::Select)),
         ];
         for (key, action) in keys {
             if i.key_pressed(key) {
@@ -281,7 +284,7 @@ fn values(p: &Palette, change: &Change) -> LayoutJob {
             Part::Link => (ui_font(TINY_SIZE), p.faint),
             Part::Delta => (ui_font(TINY_SIZE), delta_color(p, &text)),
         };
-        job.append(&text, 0.0, TextFormat::simple(font, color));
+        append_text(&mut job, &text, &TextFormat::simple(font, color));
     }
     job
 }

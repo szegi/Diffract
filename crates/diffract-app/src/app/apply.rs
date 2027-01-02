@@ -8,7 +8,7 @@ use super::comparing::Pause;
 use super::replacing::Direction;
 use super::{Action, App, DocumentAction, LargeAction, ManyAction};
 use crate::model::labels::path_label;
-use crate::model::{Document, OptionSettings, View};
+use crate::model::{ChangeId, Document, OptionSettings, View};
 use crate::settings::{TableArray, ThemeChoice};
 
 impl App {
@@ -16,8 +16,12 @@ impl App {
         match action {
             Action::SetView(view) => self.set_view(view),
 
-            Action::Select(change) => self.select_and_show(Some(change)),
-            Action::SelectHere(change) => self.select(change),
+            Action::Select(change) => self.select_and_show(self.model.index_of(change)),
+            Action::SelectHere(change) => {
+                if let Some(change) = self.model.index_of(change) {
+                    self.select(change);
+                }
+            }
             Action::Step(steps) => self.select_and_show(self.model.changes.neighbour(steps)),
             Action::SelectFirst => {
                 self.select_and_show(self.model.changes.visible().first().copied());
@@ -25,14 +29,8 @@ impl App {
             Action::SelectLast => {
                 self.select_and_show(self.model.changes.visible().last().copied());
             }
-            Action::OpenInEditors(change) => {
-                self.model.settings.view = View::Edit;
-                self.select_and_show(Some(change));
-            }
-            Action::ShowInDiff(change) => {
-                self.model.settings.view = View::Split;
-                self.select_and_show(Some(change));
-            }
+            Action::OpenInEditors(change) => self.show_in(View::Edit, change),
+            Action::ShowInDiff(change) => self.show_in(View::Split, change),
             Action::ToggleGroup(group) => self.toggle_group(group),
             Action::ListChanged => {
                 self.model.refresh_changes();
@@ -108,6 +106,13 @@ impl App {
             Action::Tell(message) => self.toasts.show(message),
             Action::Undo(side) => self.go_to_replaced(ctx, Direction::Back, side),
             Action::Redo(side) => self.go_to_replaced(ctx, Direction::Forth, side),
+        }
+    }
+
+    fn show_in(&mut self, view: View, change: ChangeId) {
+        if let Some(change) = self.model.index_of(change) {
+            self.model.settings.view = view;
+            self.select_and_show(Some(change));
         }
     }
 

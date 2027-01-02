@@ -53,6 +53,9 @@ pub(super) const ALIKE: u32 = 500;
 /// pairs that share something distinctive are.
 pub(super) const ALL_PAIRS: usize = 4_000_000;
 
+/// How many items that share a property are considered beyond that.
+const NEAR: usize = 64;
+
 pub(super) fn ids<'s>(sigs: impl Iterator<Item = &'s Sig>) -> HashSet<u64> {
     sigs.filter_map(|s| s.id).collect()
 }
@@ -72,7 +75,7 @@ pub(super) fn match_similar(l: &[(usize, Sig)], r: &[(usize, Sig)]) -> Vec<(usiz
     let limit = if l.len() * r.len() <= ALL_PAIRS {
         usize::MAX
     } else {
-        64
+        NEAR
     };
     let (lids, rids) = (ids(l.iter().map(|x| &x.1)), ids(r.iter().map(|x| &x.1)));
     let mut index: HashMap<u64, Vec<u32>> = HashMap::new();
@@ -83,12 +86,23 @@ pub(super) fn match_similar(l: &[(usize, Sig)], r: &[(usize, Sig)]) -> Vec<(usiz
     }
     let mut scored: Vec<(u32, usize, usize)> = Vec::new();
     let mut cands: Vec<u32> = Vec::new();
+    // How many items on the left had a property so far.
+    let mut seen: HashMap<u64, usize> = HashMap::new();
     for (p, (_, s)) in l.iter().enumerate() {
         cands.clear();
         for h in &s.pairs {
-            if let Some(list) = index.get(h).filter(|v| v.len() <= limit) {
+            let Some(list) = index.get(h) else {
+                continue;
+            };
+            if list.len() <= limit {
                 cands.extend_from_slice(list);
+                continue;
             }
+            // Too many have this property: the ones at about the same place.
+            let seen = seen.entry(*h).or_default();
+            let from = seen.saturating_sub(NEAR / 2).min(list.len() - NEAR);
+            cands.extend_from_slice(&list[from..from + NEAR]);
+            *seen += 1;
         }
         cands.sort_unstable();
         cands.dedup();

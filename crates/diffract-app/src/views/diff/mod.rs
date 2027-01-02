@@ -12,7 +12,7 @@ use eframe::egui::{vec2, Align2, Color32, FontId, Rect, Response, Ui};
 use crate::app::Action;
 use crate::code::{describe_invisible, Selection};
 use crate::model::{Model, View};
-use crate::theme::{bold_font, code_font, palette, ui_font, CODE_SIZE, UI_SIZE};
+use crate::theme::{bold_font, code_font, palette, ui_font, CODE_SIZE, TINY_SIZE, UI_SIZE};
 use crate::widgets::{side_color, RailMark, Scroll};
 
 const HEAD: f32 = 34.0;
@@ -107,7 +107,7 @@ impl DiffViews {
     ) {
         let line = |at: LineAt| model.session()?.line(at.row, at.side);
         let owner = at.and_then(line).and_then(|line| line.owner.change());
-        if let Some(change) = owner {
+        if let Some(change) = owner.and_then(|change| model.change_id(change)) {
             if response.clicked() {
                 actions.push(Action::SelectHere(change));
             }
@@ -137,7 +137,8 @@ impl DiffViews {
                     message: "Line copied".into(),
                 });
             }
-            if let Some(change) = line.owner.change() {
+            let change = line.owner.change();
+            if let Some(change) = change.and_then(|change| model.change_id(change)) {
                 if ui.button("Show in editors").clicked() {
                     actions.push(Action::OpenInEditors(change));
                 }
@@ -197,6 +198,11 @@ fn paint_heading(ui: &Ui, rect: Rect, model: &Model, sides: &[Side]) {
         write(side.name(), bold_font(UI_SIZE), p.text, 8.0);
         if let Some(source) = &model.documents[*side].source {
             write(&source.name, ui_font(UI_SIZE), p.muted, 12.0);
+        }
+        let is_lined_up = model.session().is_some_and(|s| s.is_lined_up());
+        if *side == Side::Right && is_lined_up {
+            let note = "array items in the order of Original";
+            write(note, ui_font(TINY_SIZE), p.accent, 12.0);
         }
     }
 }

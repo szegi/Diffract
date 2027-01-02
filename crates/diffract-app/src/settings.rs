@@ -7,6 +7,7 @@ use diffract_core::table::ArrayId;
 use diffract_core::Side;
 use eframe::egui::ThemePreference;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::model::{FilterMode, ListMode, OptionSettings, View};
 
@@ -86,6 +87,17 @@ impl From<&TableArray> for ArrayId {
     }
 }
 
+/// As it is in the file.
+#[derive(Serialize)]
+struct Stored<'s> {
+    /// For a version of the app that has to read these differently.
+    version: u32,
+    #[serde(flatten)]
+    settings: &'s Settings,
+}
+
+const VERSION: u32 = 1;
+
 /// The settings file.
 pub struct SettingsFile {
     path: PathBuf,
@@ -104,7 +116,8 @@ impl SettingsFile {
     pub fn load(path: PathBuf) -> (SettingsFile, Option<String>) {
         let mut can_save = true;
         let (saved, problem) = match read(&path) {
-            Ok(settings) => (settings, None),
+            Ok((settings, unknown)) if unknown.is_empty() => (settings, None),
+            Ok((settings, unknown)) => (settings, Some(tell_unknown(&path, &unknown))),
             Err(error) => {
                 let message = match set_aside(&path) {
                     Ok(kept) => format!(
@@ -141,28 +154,119 @@ impl SettingsFile {
         if let Some(folder) = self.path.parent() {
             fs::create_dir_all(folder)?;
         }
+        let stored = Stored {
+            version: VERSION,
+            settings,
+        };
         // Replace the file in one step, so that a crash cannot leave half.
         let new = self.path.with_extension("json.new");
-        fs::write(&new, serde_json::to_vec_pretty(settings)?)?;
+        fs::write(&new, serde_json::to_vec_pretty(&stored)?)?;
         fs::rename(&new, &self.path)
     }
 }
 
-fn read(path: &Path) -> io::Result<Settings> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Settings::default()),
-        Err(error) => Err(error),
+/// Also returns the names of settings that were not understood.
+fn read(path: &Path) -> io::Result<(Settings, Vec<String>)> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok((Settings::default(), Vec::new()));
+        }
+        Err(error) => return Err(error),
+    };
+    let stored: Map<String, Value> = serde_json::from_slice(&bytes)?;
+    if let Ok(settings) = Settings::deserialize(Value::Object(stored.clone())) {
+        return Ok((settings, Vec::new()));
+    }
+    let mut understood = Understood {
+        settings: serde_json::to_value(Settings::default())?,
+        unknown: Vec::new(),
+    };
+    for (name, value) in &stored {
+        understood.take(&format!("/{name}"), value);
+    }
+    let settings = Settings::deserialize(understood.settings)?;
+    Ok((settings, understood.unknown))
+}
+
+/// Settings put together from the parts of a file that make sense.
+struct Understood {
+    settings: Value,
+    /// What was left out.
+    unknown: Vec<String>,
+}
+
+impl Understood {
+    /// Set what `at` points to, or what of it is understood.
+    fn take(&mut self, at: &str, value: &Value) {
+        if self.try_set(at, value.clone()) {
+            return;
+        }
+        match (value, self.settings.pointer(at)) {
+            (Value::Object(parts), Some(Value::Object(_))) => {
+                for (name, value) in parts {
+                    self.take(&format!("{at}/{name}"), value);
+                }
+            }
+            (Value::Array(items), Some(Value::Array(_))) => {
+                let mut kept = Vec::new();
+                for item in items {
+                    kept.push(item.clone());
+                    if !self.try_set(at, Value::Array(kept.clone())) {
+                        kept.pop();
+                        self.leave_out(at);
+                    }
+                }
+            }
+            _ => self.leave_out(at),
+        }
+    }
+
+    fn try_set(&mut self, at: &str, value: Value) -> bool {
+        let (parent, name) = at.rsplit_once('/').unwrap_or_default();
+        let mut with_it = self.settings.clone();
+        let parent = with_it.pointer_mut(parent).and_then(Value::as_object_mut);
+        let Some(fields) = parent else {
+            return false;
+        };
+        fields.insert(name.to_string(), value);
+        let is_understood = Settings::deserialize(&with_it).is_ok();
+        if is_understood {
+            self.settings = with_it;
+        }
+        is_understood
+    }
+
+    fn leave_out(&mut self, at: &str) {
+        let name = at.trim_start_matches('/').replace('/', ".");
+        if !self.unknown.contains(&name) {
+            self.unknown.push(name);
+        }
+    }
+}
+
+/// Keep the file as it was, and say what was not understood.
+fn tell_unknown(path: &Path, unknown: &[String]) -> String {
+    let unknown = unknown.join(", ");
+    let message = format!("Some settings were not understood and have their defaults: {unknown}");
+    let kept = unused_name(path);
+    match fs::copy(path, &kept) {
+        Ok(_) => format!("{message}. The old file is kept as {}", kept.display()),
+        Err(_) => message,
     }
 }
 
 fn set_aside(path: &Path) -> io::Result<PathBuf> {
-    let free = (1..)
-        .map(|n| path.with_extension(format!("unreadable-{n}.json")))
-        .find(|name| !name.exists())
-        .unwrap_or_else(|| path.with_extension("unreadable.json"));
+    let free = unused_name(path);
     fs::rename(path, &free)?;
     Ok(free)
+}
+
+fn unused_name(path: &Path) -> PathBuf {
+    (1..)
+        .map(|n| path.with_extension(format!("unreadable-{n}.json")))
+        .find(|name| !name.exists())
+        .unwrap_or_else(|| path.with_extension("unreadable.json"))
 }
 
 #[cfg(test)]
@@ -187,6 +291,9 @@ mod tests {
             ..Settings::default()
         };
         file.save(&changed).unwrap();
+        assert!(fs::read_to_string(&path)
+            .unwrap()
+            .contains(r#""version": 1"#));
         assert_eq!(SettingsFile::load(path.clone()).0.settings(), &changed);
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
@@ -201,6 +308,46 @@ mod tests {
         assert!(problem.unwrap().contains("unreadable-1.json"));
         let kept = path.with_extension("unreadable-1.json");
         assert_eq!(fs::read_to_string(kept).unwrap(), "{ not json");
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn one_unknown_value_does_not_cost_the_others() {
+        let path = temp_file("newer");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = r#"{
+            "version": 9,
+            "view": "hologram",
+            "record_key": "sku",
+            "sidebar_width": "wide",
+            "options": {
+                "ignore_case": true,
+                "indent": "three_spaces",
+                "sort_rules": [{"path": "a"}, {"path": "b", "sort_as": "colour"}, {"path": "c"}]
+            }
+        }"#;
+        fs::write(&path, text).unwrap();
+        let (file, problem) = SettingsFile::load(path.clone());
+        let settings = file.settings();
+        assert_eq!((settings.view, settings.sidebar_width), (View::Edit, 340.0));
+        assert_eq!(settings.record_key, "sku");
+        assert!(settings.options.ignore_case);
+        let rules = settings.options.sort_rules.iter();
+        assert_eq!(
+            rules.map(|r| r.path.as_str()).collect::<Vec<_>>(),
+            ["a", "c"]
+        );
+        let problem = problem.unwrap();
+        for name in [
+            "view",
+            "sidebar_width",
+            "options.indent",
+            "options.sort_rules",
+        ] {
+            assert!(problem.contains(name), "{problem}");
+        }
+        let kept = path.with_extension("unreadable-1.json");
+        assert_eq!(fs::read_to_string(kept).unwrap(), text);
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

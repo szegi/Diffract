@@ -70,7 +70,7 @@ pub(super) fn assert_patch_roundtrip(a: &str, b: &str, o: &Options) {
     let mut l = parse(a, true).unwrap();
     let r = parse(b, true).unwrap();
     let c = compare_nodes(&l, &r, o);
-    for p in &c.patch {
+    for p in c.patch.iter() {
         if p.op == "move" {
             let from = p.from.as_ref().unwrap();
             let v = get_at(&l, from).clone();

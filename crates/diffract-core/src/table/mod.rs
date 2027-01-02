@@ -12,7 +12,7 @@ mod tests;
 use crate::side::Side;
 
 pub use arrange::{Arrangement, SortBy};
-pub use arrays::{arrays, ArrayInfo};
+pub use arrays::{arrays, ArrayInfo, Arrays};
 pub use build::build;
 
 /// Column used for items that are not objects.

@@ -134,7 +134,10 @@ fn read_formatted(path: &Path, loc: Loc, indent: usize) -> Result<String, String
     let mut reader = Reader::open(path).map_err(|e| e.to_string())?;
     let raw = reader.text(loc).map_err(|e| e.to_string())?;
     let opts = Options {
-        indent,
+        display: crate::Display {
+            indent,
+            ..Default::default()
+        },
         lenient: true,
         ..Options::default()
     };

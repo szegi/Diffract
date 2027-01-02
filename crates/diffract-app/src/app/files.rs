@@ -55,8 +55,14 @@ pub struct FileTasks(Vec<FileTask>);
 
 struct FileTask {
     task: Task<FileEvent>,
-    /// Set once it writes to a file.
-    is_writing: Arc<AtomicBool>,
+    stage: Arc<Stage>,
+}
+
+/// How far the work is. Before, a dialog may be open.
+#[derive(Default)]
+struct Stage {
+    is_reading: AtomicBool,
+    is_writing: AtomicBool,
 }
 
 impl Saved {
@@ -78,24 +84,20 @@ impl FileTasks {
     /// not known yet.
     pub fn is_writing(&self) -> bool {
         let mut tasks = self.0.iter();
-        tasks.any(|file| file.is_writing.load(Ordering::Relaxed))
+        tasks.any(|file| file.stage.is_writing.load(Ordering::Relaxed))
     }
 
-    fn start(&mut self, ctx: &Context, work: impl FnOnce() -> FileEvent + Send + 'static) {
-        self.start_writing(ctx, |_| work());
+    pub fn is_reading(&self) -> bool {
+        let mut tasks = self.0.iter();
+        tasks.any(|file| file.stage.is_reading.load(Ordering::Relaxed))
     }
 
-    /// `work` sets the flag when it begins to write.
-    fn start_writing(
-        &mut self,
-        ctx: &Context,
-        work: impl FnOnce(&AtomicBool) -> FileEvent + Send + 'static,
-    ) {
-        let is_writing = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&is_writing);
+    fn start(&mut self, ctx: &Context, work: impl FnOnce(&Stage) -> FileEvent + Send + 'static) {
+        let stage = Arc::new(Stage::default());
+        let shared = Arc::clone(&stage);
         self.0.push(FileTask {
-            task: Task::spawn(ctx, move || work(&flag)),
-            is_writing,
+            task: Task::spawn(ctx, move || work(&shared)),
+            stage,
         });
     }
 
@@ -122,7 +124,8 @@ impl FileTasks {
         paths: Vec<PathBuf>,
         event: impl FnOnce(Vec<ReadFile>) -> FileEvent + Send + 'static,
     ) {
-        self.start(ctx, move || {
+        self.start(ctx, move |stage| {
+            stage.is_reading.store(true, Ordering::Relaxed);
             event(paths.iter().map(|path| read_file(path)).collect())
         });
     }
@@ -130,15 +133,20 @@ impl FileTasks {
     pub fn open(&mut self, ctx: &Context, frame: &Frame, side: Side) {
         let title = format!("Open the {} document", side.name());
         let picked = json_dialog(frame, &title).pick_file();
-        self.start(ctx, move || match pollster::block_on(picked) {
-            Some(file) => FileEvent::Opened(side, read_file(file.path())),
+        let repaint = ctx.clone();
+        self.start(ctx, move |stage| match pollster::block_on(picked) {
+            Some(file) => {
+                stage.is_reading.store(true, Ordering::Relaxed);
+                repaint.request_repaint();
+                FileEvent::Opened(side, read_file(file.path()))
+            }
             None => FileEvent::Cancelled,
         });
     }
 
     pub fn open_targets(&mut self, ctx: &Context, frame: &Frame) {
         let picked = json_dialog(frame, "Add files to compare").pick_files();
-        self.start(ctx, move || {
+        self.start(ctx, move |_| {
             let files = pollster::block_on(picked).unwrap_or_default();
             FileEvent::Targets(files.iter().map(|file| read_file(file.path())).collect())
         });
@@ -147,7 +155,7 @@ impl FileTasks {
     pub fn pick_large(&mut self, ctx: &Context, frame: &Frame, side: Side) {
         let title = format!("Choose the {} file", side.name());
         let picked = json_dialog(frame, &title).pick_file();
-        self.start(ctx, move || match pollster::block_on(picked) {
+        self.start(ctx, move |_| match pollster::block_on(picked) {
             Some(file) => FileEvent::LargePicked(side, file.path().to_path_buf()),
             None => FileEvent::Cancelled,
         });
@@ -163,11 +171,11 @@ impl FileTasks {
         write: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
     ) {
         let picked = dialog(frame, "Save as").set_file_name(name).save_file();
-        self.start_writing(ctx, move |is_writing| {
+        self.start(ctx, move |stage| {
             let Some(file) = pollster::block_on(picked) else {
                 return FileEvent::SaveCancelled;
             };
-            is_writing.store(true, Ordering::Relaxed);
+            stage.is_writing.store(true, Ordering::Relaxed);
             match write(file.path()) {
                 Ok(()) => FileEvent::Saved(saved, file.path().to_path_buf()),
                 Err(error) => FileEvent::Failed(format!("Couldn't save the file: {error}")),

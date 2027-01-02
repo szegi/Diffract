@@ -161,7 +161,7 @@ fn nested_arrays_follow_their_parent() {
         vec![RowStatus::Same, RowStatus::Changed]
     );
     let moved = HashMap::from([("itemList".to_string(), "item_list".to_string())]);
-    let a = arrays(&Sides::new(p(l), p(r)), &moved, 100);
+    let a = arrays(&Sides::new(p(l), p(r)), &moved, 100).listed;
     assert_eq!(a.len(), 1);
     assert_eq!((a[0].id().path.as_str(), a[0].right), ("itemList", Some(2)));
 }
@@ -170,7 +170,7 @@ fn nested_arrays_follow_their_parent() {
 fn lists_arrays() {
     let l = p(r#"{"a":[{"x":1}],"b":{"c":[{"y":1},{"y":2}]},"d":[1,2]}"#);
     let r = p(r#"{"a":[{"x":1},{"x":2},{"x":3}]}"#);
-    let a = arrays(&Sides::new(l, r), &HashMap::new(), 100);
+    let a = arrays(&Sides::new(l, r), &HashMap::new(), 100).listed;
     let paths: Vec<&str> = a.iter().map(|x| x.left_path.as_deref().unwrap()).collect();
     assert_eq!(paths, vec!["a", "b.c"]);
     assert_eq!((a[0].left, a[0].right), (Some(1), Some(3)));
@@ -183,7 +183,7 @@ fn an_empty_list_in_a_shifted_item_keeps_its_partner() {
     let session = crate::compare(left, right, &Options::default())
         .session
         .unwrap();
-    let lists = session.arrays();
+    let lists = session.arrays().listed;
     assert_eq!(lists.len(), 2);
     for list in lists {
         let table = session.table(&list.id()).unwrap();
@@ -198,4 +198,30 @@ fn long_texts_sort_like_short_ones() {
     let list = format!("[{}]", texts.map(|t: String| item(&t)).join(","));
     let table = table_for(&list, &list, &Options::default(), "");
     assert_eq!(sorted(&table, 0, false), [2, 0, 3, 1]);
+}
+
+#[test]
+fn the_largest_arrays_are_listed_wherever_they_are() {
+    let small = (0..20).map(|i| format!(r#""s{i}":[{{"x":1}}]"#));
+    let text = format!(
+        r#"{{{},"big":[{{"x":1}},{{"x":2}}]}}"#,
+        small.collect::<Vec<_>>().join(",")
+    );
+    let found = arrays(&Sides::new(p(&text), p(&text)), &HashMap::new(), 5);
+    assert_eq!((found.listed.len(), found.total), (5, 21));
+    assert_eq!(found.listed[0].id().path, "big");
+}
+
+#[test]
+fn an_array_hidden_by_a_repeated_name_is_not_listed() {
+    let text = r#"{"a":[{"x":1}],"a":5}"#;
+    let found = arrays(&Sides::new(p(text), p(text)), &HashMap::new(), 5);
+    assert_eq!(found.total, 0);
+}
+
+#[test]
+fn large_numbers_in_a_column_sort_by_value() {
+    let list = r#"[{"n":9007199254740993},{"n":9007199254740992}]"#;
+    let table = table_for(list, list, &Options::default(), "");
+    assert_eq!(sorted(&table, 0, false), [1, 0]);
 }

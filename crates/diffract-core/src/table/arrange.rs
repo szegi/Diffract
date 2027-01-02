@@ -4,7 +4,8 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use super::{RowStatus, Table};
-use crate::json::{Node, Value};
+use crate::json::{Decimal, Node, Value};
+use crate::sort::{exact_number, natural_cmp, parse_date};
 
 fn unquote(s: &str) -> Cow<'_, str> {
     // A long string is cut, and then has no quote at the end.
@@ -27,7 +28,8 @@ fn unquote(s: &str) -> Cow<'_, str> {
 /// How a whole column sorts: as numbers or dates only if every filled cell
 /// is one, otherwise as text. Deciding per column keeps the order consistent.
 enum Keys<'t> {
-    Numbers(Vec<Option<f64>>),
+    Numbers(Vec<Option<Decimal>>),
+    Dates(Vec<Option<f64>>),
     Text(Vec<Option<Cow<'t, str>>>),
 }
 
@@ -38,36 +40,39 @@ impl<'t> Keys<'t> {
             .into_iter()
             .map(|c| c.filter(|s| *s != "null").map(unquote))
             .collect();
-        let all = |f: fn(&str) -> Option<f64>| -> Option<Vec<Option<f64>>> {
-            texts
-                .iter()
-                .map(|t| match t {
-                    Some(t) => f(t).map(Some),
-                    None => Some(None),
-                })
-                .collect()
-        };
-        let number = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite());
-        match all(number).or_else(|| all(crate::sort::parse_date)) {
-            Some(v) => Keys::Numbers(v),
-            None => Keys::Text(texts),
+        if let Some(numbers) = all(&texts, exact_number) {
+            Keys::Numbers(numbers)
+        } else if let Some(dates) = all(&texts, parse_date) {
+            Keys::Dates(dates)
+        } else {
+            Keys::Text(texts)
         }
     }
     fn is_empty(&self, i: usize) -> bool {
         match self {
             Keys::Numbers(v) => v[i].is_none(),
+            Keys::Dates(v) => v[i].is_none(),
             Keys::Text(v) => v[i].is_none(),
         }
     }
     fn cmp(&self, a: usize, b: usize) -> Ordering {
         match self {
-            Keys::Numbers(v) => v[a].unwrap_or(0.0).total_cmp(&v[b].unwrap_or(0.0)),
-            Keys::Text(v) => crate::sort::natural_cmp(
-                v[a].as_deref().unwrap_or(""),
-                v[b].as_deref().unwrap_or(""),
-            ),
+            Keys::Numbers(v) => v[a].cmp(&v[b]),
+            Keys::Dates(v) => v[a].unwrap_or(0.0).total_cmp(&v[b].unwrap_or(0.0)),
+            Keys::Text(v) => {
+                natural_cmp(v[a].as_deref().unwrap_or(""), v[b].as_deref().unwrap_or(""))
+            }
         }
     }
+}
+
+/// Read every filled cell, or none if one of them is something else.
+fn all<T>(texts: &[Option<Cow<str>>], read: impl Fn(&str) -> Option<T>) -> Option<Vec<Option<T>>> {
+    let cell = |text: &Option<Cow<str>>| match text {
+        Some(text) => read(text).map(Some),
+        None => Some(None),
+    };
+    texts.iter().map(cell).collect()
 }
 
 /// A column to sort by.

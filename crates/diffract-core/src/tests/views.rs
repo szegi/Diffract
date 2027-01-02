@@ -73,8 +73,8 @@ fn field_filter_keeps_structure() {
     let b = r#"{"orderId":"A1","customer":{"name":"Maja K","address":{"city":"Gdansk","zip":"31"}},"items":[{"sku":"LAMP","qty":2},{"sku":"MUG","qty":4}],"note":"x"}"#;
     // Keys: "city" keeps customer > address > city only.
     let mut o = opts();
-    o.filter_query = "CITY".into();
-    o.filter_mode = render::FilterMode::Keys;
+    o.display.filter_query = "CITY".into();
+    o.display.filter_mode = render::FilterMode::Keys;
     let c = run(a, b, &o);
     assert_eq!(
         shown(&c, Side::Left),
@@ -91,13 +91,13 @@ fn field_filter_keeps_structure() {
     assert_eq!(visible, vec!["customer.address.city".to_string()]);
 
     // A key match shows the whole subtree.
-    o.filter_query = "address".into();
+    o.display.filter_query = "address".into();
     let c = run(a, b, &o);
     assert!(shown(&c, Side::Left).contains("\"zip\""));
 
     // Values: partial, case-insensitive, in arrays the matching item keeps its index.
-    o.filter_query = "mug".into();
-    o.filter_mode = render::FilterMode::Values;
+    o.display.filter_query = "mug".into();
+    o.display.filter_mode = render::FilterMode::Values;
     let c = run(a, b, &o);
     let l = shown(&c, Side::Left);
     assert!(
@@ -108,8 +108,8 @@ fn field_filter_keeps_structure() {
     parse(&l, false).unwrap();
 
     // Both: "maja" matches the name value and the note value.
-    o.filter_query = "maja".into();
-    o.filter_mode = render::FilterMode::Both;
+    o.display.filter_query = "maja".into();
+    o.display.filter_mode = render::FilterMode::Both;
     let c = run(a, b, &o);
     let l = shown(&c, Side::Left);
     assert!(
@@ -125,7 +125,7 @@ fn field_filter_keeps_structure() {
         .any(|(i, ch)| ch.path() == "note" && !c.hidden[i]));
 
     // Nothing matches: empty documents, every change hidden.
-    o.filter_query = "zzz".into();
+    o.display.filter_query = "zzz".into();
     let c = run(a, b, &o);
     assert!(c.printed.left.line_count() == 0 && c.rows.is_empty());
     assert!(c.hidden.iter().all(|h| *h));
@@ -174,7 +174,7 @@ fn repeated_differences_form_groups() {
     let members = (0..s.cmp.changes.len()).filter(|&i| s.groups.of(i) == Some(price));
     assert_eq!(members.count(), 5);
 
-    let arrays = s.arrays();
+    let arrays = s.arrays().listed;
     assert_eq!(arrays.len(), 1);
     assert_eq!((arrays[0].left, arrays[0].right), (Some(10), Some(10)));
     let table = s.table(&arrays[0].id()).unwrap();
@@ -201,4 +201,85 @@ fn a_property_named_like_an_array_does_not_confuse_groups() {
     let group = s.groups.get(s.groups.of(0).unwrap());
     assert_eq!(group.items.left, 3);
     assert_eq!(group.container(), "items[*]");
+}
+
+#[test]
+fn lines_shown_side_by_side_belong_together() {
+    let list = |with_null: bool, from: usize| {
+        let item = |i: usize| match with_null {
+            true => format!(r#"{{"k":{},"z":null,"v":"a"}}"#, i + from),
+            false => format!(r#"{{"k":{},"v":"a"}}"#, i + from),
+        };
+        format!("[{}]", (0..3000).map(item).collect::<Vec<_>>().join(","))
+    };
+    let options = Options {
+        null_equals_missing: true,
+        ..opts()
+    };
+    let c = run(&list(true, 0), &list(false, 100_000), &options);
+    let name = |side: Side, line: usize| {
+        let text = c.printed[side].line(line).unwrap().text.trim().to_string();
+        text.split(':')
+            .next()
+            .unwrap()
+            .trim_end_matches(',')
+            .to_string()
+    };
+    for row in &c.rows {
+        if let (Some(left), Some(right)) = (row.line(Side::Left), row.line(Side::Right)) {
+            assert_eq!(name(Side::Left, left), name(Side::Right, right));
+        }
+    }
+}
+
+#[test]
+fn another_layout_needs_no_new_comparison() {
+    let (a, b) = (
+        r#"{"b":{"x":1},"a":[{"id":1,"v":1},{"id":2,"v":2}]}"#,
+        r#"{"a":[{"id":1,"v":5},{"id":2,"v":6}],"b":{"x":2}}"#,
+    );
+    let mut options = opts();
+    let first = compare(a, b, &options);
+    for (query, sort_keys, indent) in [("v", false, 2), ("", true, 0), ("x", true, 4)] {
+        options.display = Display {
+            filter_query: query.into(),
+            sort_keys,
+            indent,
+            ..Display::default()
+        };
+        assert!(first
+            .session
+            .as_ref()
+            .unwrap()
+            .options()
+            .compares_like(&options));
+        let again = first.displayed(&options.display).session.unwrap();
+        let fresh = session(a, b, &options);
+        assert_eq!(again.inline_text(), fresh.inline_text());
+        assert_eq!(again.cmp.hidden, fresh.cmp.hidden);
+        assert_eq!(again.counts.total(), fresh.counts.total());
+        assert_eq!(again.shown_text(Side::Right), fresh.shown_text(Side::Right));
+    }
+    options.ignore_case = true;
+    let session = first.session.unwrap();
+    assert!(!session.options().compares_like(&options));
+}
+
+#[test]
+fn a_stopped_comparison_has_no_result() {
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    assert!(compare_unless(&stop, "[1]", "[2]", &opts()).is_none());
+}
+
+#[test]
+fn of_a_repeated_name_the_last_one_is_marked() {
+    let c = run(r#"{"a":1,"b":0,"a":2}"#, r#"{"b":0,"a":3}"#, &opts());
+    let marked: Vec<&str> = c
+        .printed
+        .left
+        .lines()
+        .filter(|line| line.owner.change().is_some())
+        .map(|line| line.text.trim())
+        .collect();
+    assert_eq!(marked, [r#""a": 2"#]);
 }

@@ -12,7 +12,7 @@ fn documents_that_cannot_be_compared() {
 #[test]
 fn format_and_minify() {
     let mut o = opts();
-    o.sort_keys = true;
+    o.display.sort_keys = true;
     assert_eq!(
         transform(r#"{"b":1,"a":[1,{}]}"#, Transform::Format, &o).unwrap(),
         "{\n  \"a\": [\n    1,\n    {}\n  ],\n  \"b\": 1\n}"

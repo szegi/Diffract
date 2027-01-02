@@ -187,6 +187,42 @@ fn hits_across_blocks_and_line_breaks() {
 }
 
 #[test]
+fn a_hit_stays_in_its_line() {
+    let found = |text: &[u8], pattern: &str| -> Vec<(u64, u32, u64)> {
+        let test = TestFile::new("lines", text);
+        let query = Query::new(pattern, true, true).unwrap();
+        let hits = hits(&search(&test.0, &query));
+        let parts = hits.iter().map(|hit| (hit.offset, hit.length, hit.line));
+        parts.collect()
+    };
+    // The first `a` has its `b` only in the next line.
+    assert_eq!(
+        found(b"a1\n2b a3b\r\nab", "a[^b]*b"),
+        [(6, 3, 1), (11, 2, 2)]
+    );
+    assert_eq!(found(b"one \nb two b", r"e\s+b"), []);
+    assert_eq!(found(b"one\r\ntwo\r\n", "[^~]+"), [(0, 3, 0), (5, 3, 1)]);
+    assert_eq!(found(b"\xEF\xBB\xBFab\nab", "^ab$"), [(3, 2, 0), (6, 2, 1)]);
+}
+
+#[test]
+fn a_pattern_that_matches_everything_is_fast_and_can_be_stopped() {
+    let text = "some words in a line\n".repeat(1_000_000);
+    let test = TestFile::new("everything", text.as_bytes());
+    let started = std::time::Instant::now();
+    let query = Query::new("[^~]+", true, true).unwrap();
+    assert_eq!(search(&test.0, &query).total(), 1_000_000);
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+
+    let search = Search::start(&test.0, query, || {}).unwrap();
+    search.stop();
+    while !search.is_done() {
+        std::thread::yield_now();
+    }
+    assert!(search.total() < 1_000_000);
+}
+
+#[test]
 fn a_wrong_pattern_is_explained() {
     let error = Query::new("(a", true, true).unwrap_err();
     assert_eq!(error, "unclosed group");

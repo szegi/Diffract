@@ -352,3 +352,25 @@ fn a_null_match_key_is_no_difference_when_null_equals_missing() {
     let c = run(r#"[[{"id":null,"a":1}]]"#, r#"[[5],[{"a":1}]]"#, &o);
     assert_eq!(kinds(&c), [("[0]".to_string(), "add")]);
 }
+
+#[test]
+fn many_similar_items_pair_without_an_identifier() {
+    let list = |price: usize| {
+        let item = |i: usize| {
+            format!(
+                r#"{{"k":{},"a":{},"c":1,"n":{}}}"#,
+                i % 20,
+                i % 30,
+                i * 2 + price
+            )
+        };
+        format!("[{}]", (0..2100).map(item).collect::<Vec<_>>().join(","))
+    };
+    let options = Options {
+        ignore_array_order: true,
+        ..opts()
+    };
+    let c = run(&list(0), &list(1), &options);
+    assert!(c.changes.iter().all(|c| c.kind == ChangeKind::Modified));
+    assert_eq!(c.changes.len(), 2100);
+}

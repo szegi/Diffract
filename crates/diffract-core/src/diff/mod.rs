@@ -27,7 +27,8 @@ use walk::Walk;
 
 pub use change::{Change, ChangeKind, Hints, KindCounts, PatchOp};
 pub use cmp::Cmp;
-pub use options::Options;
+pub(crate) use members::Members;
+pub use options::{Display, Options};
 
 pub struct DiffResult {
     pub changes: Vec<Change>,

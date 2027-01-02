@@ -40,7 +40,7 @@ impl<'a, 'o> Walk<'a, 'o> {
         self.added_props(&props);
 
         let o = self.cmp.o;
-        if o.ignore_key_order && !o.sort_keys {
+        if o.ignore_key_order {
             self.lay_out_like_left(&props);
         }
         if !o.ignore_key_order {

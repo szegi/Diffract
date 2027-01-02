@@ -3,9 +3,11 @@
 use std::collections::{HashMap, HashSet};
 
 use super::ArrayId;
+use crate::diff::Members;
 use crate::json::{Node, Value};
 use crate::path::{push_display, Seg};
 use crate::side::{Side, Sides};
+use crate::sort::natural_cmp;
 
 pub struct ArrayInfo {
     pub left_path: Option<String>,
@@ -24,33 +26,37 @@ impl ArrayInfo {
         };
         ArrayId { side, path }
     }
+
+    fn path(&self) -> &str {
+        let path = self.left_path.as_deref().or(self.right_path.as_deref());
+        path.unwrap_or_default()
+    }
 }
 
 fn has_objects(items: &[Node]) -> bool {
     items.iter().any(|n| matches!(n.value, Value::Object(_)))
 }
 
-fn collect(n: &Node, path: &mut String, out: &mut Vec<(String, usize)>, limit: usize) {
-    if out.len() >= limit {
-        return;
-    }
+/// Every array of objects, with its number of items.
+fn collect(n: &Node, path: &mut String, out: &mut HashMap<String, usize>) {
     match &n.value {
         Value::Array(items) => {
             if has_objects(items) {
-                out.push((path.clone(), items.len()));
+                out.insert(path.clone(), items.len());
             }
             for (i, it) in items.iter().enumerate() {
                 let k = path.len();
                 push_display(path, Seg::Index(i));
-                collect(it, path, out, limit);
+                collect(it, path, out);
                 path.truncate(k);
             }
         }
         Value::Object(members) => {
-            for m in members {
+            // Of a repeated name, only the last one counts.
+            for (_, m) in Members::new(members).iter() {
                 let k = path.len();
                 push_display(path, Seg::Key(&m.key));
-                collect(&m.node, path, out, limit);
+                collect(&m.node, path, out);
                 path.truncate(k);
             }
         }
@@ -58,59 +64,83 @@ fn collect(n: &Node, path: &mut String, out: &mut Vec<(String, usize)>, limit: u
     }
 }
 
-/// Arrays that hold objects, in either document (largest first). `moved`
-/// maps left paths to right paths where they differ.
-pub fn arrays(
-    trees: &Sides<Node>,
-    moved: &HashMap<String, String>,
-    limit: usize,
-) -> Vec<ArrayInfo> {
-    let (left, right) = (&trees.left, &trees.right);
-    let mut l = Vec::new();
-    let mut r = Vec::new();
-    collect(left, &mut String::new(), &mut l, limit);
-    collect(right, &mut String::new(), &mut r, limit);
-    let count = |root: &Node, p: &str| match crate::path::find(root, p).map(|n| &n.value) {
-        Some(Value::Array(a)) => Some(a.len()),
-        _ => None,
-    };
-    let taken: HashSet<&str> = moved.values().map(|s| s.as_str()).collect();
-    let mut used: HashSet<String> = HashSet::new();
-    let mut out: Vec<ArrayInfo> = Vec::new();
-    for (p, n) in l {
-        let rp = match moved.get(&p) {
-            Some(rp) => Some(rp.clone()),
-            None if taken.contains(p.as_str()) => None,
-            None => Some(p.clone()),
+/// Arrays that hold objects, in either document, and how many there are.
+pub struct Arrays {
+    /// The largest ones, largest first.
+    pub listed: Vec<ArrayInfo>,
+    pub total: usize,
+}
+
+/// Find the arrays to list, at most `limit`. `moved` maps left paths to right
+/// paths where they differ.
+pub fn arrays(trees: &Sides<Node>, moved: &HashMap<String, String>, limit: usize) -> Arrays {
+    let sizes = Sides::from_fn(|side| {
+        let mut sizes = HashMap::new();
+        collect(&trees[side], &mut String::new(), &mut sizes);
+        sizes
+    });
+    let taken: HashSet<&str> = moved.values().map(String::as_str).collect();
+    let mut found: Vec<ArrayInfo> = Vec::new();
+    let mut used: HashSet<&str> = HashSet::new();
+    for (path, size) in &sizes.left {
+        let right_path = match moved.get(path) {
+            Some(other) => Some(other),
+            None if taken.contains(path.as_str()) => None,
+            None => Some(path),
         };
-        let found = rp.and_then(|rp| count(right, &rp).map(|c| (rp, c)));
-        if let Some((rp, _)) = &found {
-            used.insert(rp.clone());
-        }
-        let (right_path, right) = found.unzip();
-        out.push(ArrayInfo {
-            left_path: Some(p),
-            right_path,
-            left: Some(n),
-            right,
+        used.extend(right_path.map(String::as_str));
+        found.push(ArrayInfo {
+            left_path: Some(path.clone()),
+            right: right_path.and_then(|path| sizes.right.get(path).copied()),
+            right_path: right_path.cloned(),
+            left: Some(*size),
         });
     }
-    for (p, n) in r {
-        // A counterpart may exist on the left without holding any objects.
-        if !used.contains(&p) && !taken.contains(p.as_str()) {
-            let left_n = if moved.contains_key(&p) {
-                None
-            } else {
-                count(left, &p)
-            };
-            out.push(ArrayInfo {
-                left_path: left_n.map(|_| p.clone()),
-                right_path: Some(p),
-                left: left_n,
-                right: Some(n),
+    for (path, size) in &sizes.right {
+        if !used.contains(path.as_str()) && !taken.contains(path.as_str()) {
+            found.push(ArrayInfo {
+                left_path: (!moved.contains_key(path)).then(|| path.clone()),
+                right_path: Some(path.clone()),
+                left: None,
+                right: Some(*size),
             });
         }
     }
-    out.sort_by_key(|a| std::cmp::Reverse(a.left.unwrap_or(0).max(a.right.unwrap_or(0))));
-    out
+    let total = found.len();
+    let size = |info: &ArrayInfo| info.left.max(info.right);
+    let in_order = |a: &ArrayInfo, b: &ArrayInfo| {
+        let sizes = size(b).cmp(&size(a));
+        sizes.then_with(|| natural_cmp(a.path(), b.path()))
+    };
+    if found.len() > limit {
+        found.select_nth_unstable_by(limit, in_order);
+        found.truncate(limit);
+    }
+    found.sort_by(in_order);
+    for info in &mut found {
+        // A counterpart may exist without holding any objects.
+        find_size(&trees.left, &mut info.left_path, &mut info.left);
+        find_size(&trees.right, &mut info.right_path, &mut info.right);
+    }
+    Arrays {
+        listed: found,
+        total,
+    }
+}
+
+/// Look up how long an array is, or forget its path when there is none.
+fn find_size(root: &Node, path: &mut Option<String>, size: &mut Option<usize>) {
+    if size.is_some() {
+        return;
+    }
+    let found = path
+        .as_deref()
+        .and_then(|path| crate::path::find(root, path));
+    *size = match found.map(|node| &node.value) {
+        Some(Value::Array(items)) => Some(items.len()),
+        _ => None,
+    };
+    if size.is_none() {
+        *path = None;
+    }
 }

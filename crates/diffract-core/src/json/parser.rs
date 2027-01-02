@@ -62,9 +62,7 @@ pub fn parse(text: &str, opts: ParseOptions) -> Result<Node, ParseError> {
     };
     // Skip a UTF-8 byte order mark.
     if p.src.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        p.bump();
-        p.bump();
-        p.bump();
+        p.pos = 3;
     }
     p.skip_ws()?;
     if p.at_end() {

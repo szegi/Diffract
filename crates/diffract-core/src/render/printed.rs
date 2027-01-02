@@ -102,6 +102,10 @@ impl Printed {
         self.aligning[line].is_moved
     }
 
+    pub(super) fn can_share_row(&self, line: usize, other: &Printed, other_line: usize) -> bool {
+        self.aligning[line].key == other.aligning[other_line].key
+    }
+
     pub(super) fn align_keys(&self) -> Vec<u64> {
         self.aligning.iter().map(|line| line.key).collect()
     }
@@ -119,7 +123,7 @@ impl Printed {
     pub(crate) fn is_same_line(&self, line: usize, other: &Printed, other_line: usize) -> bool {
         self.owner(line).change().is_none()
             && other.owner(other_line).change().is_none()
-            && self.aligning[line].key == other.aligning[other_line].key
+            && self.can_share_row(line, other, other_line)
     }
 
     /// Give back the memory that was needed to line the documents up.

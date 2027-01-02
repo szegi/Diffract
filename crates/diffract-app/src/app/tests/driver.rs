@@ -1,18 +1,24 @@
 //! Runs the app without a window.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use diffract_core::Side;
-use eframe::egui::{vec2, Event, Key, Modifiers, OutputCommand, PointerButton, Pos2, Theme, Vec2};
+use eframe::egui::{
+    vec2, Event, Key, MissingGlyphPolicy, Modifiers, OutputCommand, PointerButton, Pos2, Theme,
+    Vec2,
+};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
+use egui_system_font_provider::SystemFontProvider;
 
 use crate::app::comparing::Pause;
 use crate::app::{Action, App, Start};
 use crate::model::{Content, Document, Source, View};
 use crate::settings::ThemeChoice;
+use crate::theme::{code_font, CODE_SIZE};
 
 pub struct Driver {
     pub harness: Harness<'static, App>,
@@ -46,6 +52,21 @@ impl Driver {
             ThemeChoice::Dark => Theme::Dark,
             ThemeChoice::Light => Theme::Light,
         });
+    }
+
+    /// The width of a character in the editors and diff views.
+    pub fn char_width(&self) -> f32 {
+        let font = code_font(CODE_SIZE);
+        let ctx = &self.harness.ctx;
+        ctx.fonts_mut(|fonts| fonts.glyph_width(&font, '0'))
+    }
+
+    /// Use the computer's other fonts too, for text that is not in Latin
+    /// letters. It may have none.
+    pub fn use_system_fonts(&mut self) {
+        let ctx = &self.harness.ctx;
+        ctx.add_font_provider(Arc::new(SystemFontProvider::new()));
+        ctx.set_missing_glyph_policy(MissingGlyphPolicy::Tofu);
     }
 
     /// Let everything finish that runs in the background.

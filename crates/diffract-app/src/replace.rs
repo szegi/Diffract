@@ -27,7 +27,7 @@ fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::
                 // A pipe or a device cannot be replaced.
                 return write(&mut old);
             }
-            Some(old_meta)
+            Some((old, old_meta))
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
@@ -45,11 +45,14 @@ fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::
     };
     write(new.as_file_mut())?;
     new.as_file().sync_all()?;
-    let Some(old) = old else {
+    let Some((old, old_meta)) = old else {
         new.persist(&target)?;
         return Ok(());
     };
-    let can_swap = is_beside && keep_attributes(new.as_file(), &old)?;
+    let can_swap = is_beside
+        && !has_other_names(&old, &old_meta)?
+        && keep_attributes(new.as_file(), &old_meta)?;
+    drop(old);
     // Closes the file, which Windows needs.
     let new = new.into_temp_path();
     if can_swap && swap(&new, &target).is_ok() {
@@ -88,13 +91,37 @@ fn overwrite(new: TempPath, target: &Path) -> io::Result<()> {
     Err(io::Error::new(error.kind(), message))
 }
 
+/// Whether hard links lead to the file. They would go on leading to the old
+/// one.
+#[cfg(unix)]
+fn has_other_names(_file: &File, meta: &Metadata) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(meta.nlink() > 1)
+}
+
+#[cfg(windows)]
+fn has_other_names(file: &File, _meta: &Metadata) -> io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle is open as long as `file` is, and `info` is written
+    // before the call returns.
+    let done = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info.nNumberOfLinks > 1)
+}
+
 /// Give the new file the permissions of the old one. Returns false when the
 /// old one has something that a new file cannot get.
 #[cfg(unix)]
 fn keep_attributes(new: &File, old: &Metadata) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
     let now = new.metadata()?;
-    if old.nlink() > 1 || (now.uid(), now.gid()) != (old.uid(), old.gid()) {
+    if (now.uid(), now.gid()) != (old.uid(), old.gid()) {
         return Ok(false);
     }
     new.set_permissions(old.permissions())?;
@@ -187,6 +214,19 @@ mod tests {
         })
         .unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    }
+
+    #[test]
+    fn hard_links_lead_to_the_new_text() {
+        let folder = folder();
+        let (path, other) = (folder.path().join("a.json"), folder.path().join("b.json"));
+        fs::write(&path, "old and longer").unwrap();
+        fs::hard_link(&path, &other).unwrap();
+        write(&path, "new").unwrap();
+        for path in [&path, &other] {
+            assert_eq!(fs::read_to_string(path).unwrap(), "new");
+        }
+        assert_eq!(files_in(folder.path()), 2);
     }
 
     #[test]
