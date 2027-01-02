@@ -3,6 +3,7 @@ mod driver;
 mod films;
 mod large;
 mod layout;
+mod recovery;
 mod replacing;
 mod safety;
 mod selecting;
@@ -197,6 +198,7 @@ fn opens_the_files_it_is_started_with() {
     let start = Start {
         files,
         settings: None,
+        recovery: None,
         smoke_file: Some(smoke_file.clone()),
     };
     let mut driver = Driver::with(vec2(960.0, 600.0), start);

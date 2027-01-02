@@ -11,6 +11,7 @@ use eframe::egui::Context;
 use eframe::Frame;
 use rfd::AsyncFileDialog;
 
+use super::recovery::Lost;
 use crate::editor::TextState;
 use crate::model::{Content, Source};
 use crate::replace::replace_file;
@@ -39,6 +40,8 @@ pub enum FileEvent {
     /// Written to this path.
     Saved(Saved, PathBuf),
     SaveCancelled,
+    /// Documents that a crash left behind.
+    FoundLost(Box<Lost>),
     /// Holds the message to show.
     Failed(String),
     Cancelled,
@@ -116,6 +119,11 @@ impl FileTasks {
             }
         });
         events
+    }
+
+    /// Look for something on the disk.
+    pub fn look(&mut self, ctx: &Context, work: impl FnOnce() -> FileEvent + Send + 'static) {
+        self.start(ctx, move |_| work());
     }
 
     pub fn read(

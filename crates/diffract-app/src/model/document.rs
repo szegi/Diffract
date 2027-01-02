@@ -76,6 +76,11 @@ impl Document {
         !self.is_blank() && self.saved != Some(self.editor.state())
     }
 
+    /// No file has the text, although nobody changed it since it came.
+    pub fn mark_unsaved(&mut self) {
+        self.saved = None;
+    }
+
     /// The text was saved as it was in this state, if it is this document's.
     /// From now on it belongs to the file at `path`.
     pub fn mark_saved(&mut self, state: TextState, path: &Path) {

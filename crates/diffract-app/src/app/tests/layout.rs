@@ -62,10 +62,8 @@ fn everything_can_be_reached_in_the_smallest_window() {
     driver.act(Action::ToggleOptions);
     driver.shot("small-options");
     for label in ["Structure", "Values", "Ignore paths", "Input and layout"] {
-        let nodes = driver.harness.query_all_by_role(Role::Label);
-        let node = nodes
-            .filter(|n| n.accesskit_node().value().as_deref() == Some(label))
-            .next();
+        let mut nodes = driver.harness.query_all_by_role(Role::Label);
+        let node = nodes.find(|n| n.accesskit_node().value().as_deref() == Some(label));
         let rect = node.expect(label).rect();
         assert!(rect.right() < SMALL.x, "{label}: {rect:?}");
     }

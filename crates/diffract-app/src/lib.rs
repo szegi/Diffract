@@ -3,6 +3,7 @@
 mod app;
 mod chrome;
 mod code;
+mod crash;
 mod editor;
 mod format;
 mod model;
@@ -15,19 +16,37 @@ mod theme;
 mod views;
 mod widgets;
 
+use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Context as _};
+use anyhow::{anyhow, bail, Context as _};
 use eframe::egui::ViewportBuilder;
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup};
 use eframe::wgpu::{DeviceDescriptor, MemoryHints};
 
 use app::{App, Start};
-use settings::SettingsFile;
 
 /// Open the window and stay until it is closed.
 pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
+    let folder = settings::folder();
+    let report = folder.as_ref().map(|folder| folder.join("crash.txt"));
+    if let Some(report) = &report {
+        crash::install(report.clone());
+    }
+    // Nothing of the app is used after a panic.
+    let result = panic::catch_unwind(AssertUnwindSafe(|| open(files, folder)));
+    let Ok(result) = result else {
+        let mut message = "Diffract stopped unexpectedly. Documents that were not saved are back when you start it again.".to_string();
+        if let Some(report) = report {
+            message += &format!("\n\nWhat happened is written in {}", report.display());
+        }
+        bail!(message);
+    };
+    result.context("Diffract could not start")
+}
+
+fn open(files: Vec<PathBuf>, folder: Option<PathBuf>) -> anyhow::Result<()> {
     #[cfg(target_os = "linux")]
     prefer_x11_on_wsl();
     let icon = include_bytes!("../assets/icon.png");
@@ -45,7 +64,8 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
     };
     let start = Start {
         files,
-        settings: SettingsFile::default_path(),
+        settings: folder.as_ref().map(|folder| folder.join("settings.json")),
+        recovery: folder.map(|folder| folder.join("recovery")),
         smoke_file: std::env::var_os("DIFFRACT_SMOKE_FILE").map(PathBuf::from),
     };
     let create = |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, _> {

@@ -153,6 +153,7 @@ impl App {
                 self.toasts.show(message);
                 self.stop_closing();
             }
+            FileEvent::FoundLost(lost) => self.restore_lost(ctx, *lost),
             FileEvent::SaveCancelled => self.stop_closing(),
             FileEvent::LargePicked(side, path) => self.large.set_file(side, &path),
             FileEvent::Opened(side, file) => self.open_all(ctx, side, vec![file]),

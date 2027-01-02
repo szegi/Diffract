@@ -9,6 +9,7 @@ mod drops;
 mod export;
 mod files;
 mod navigation;
+mod recovery;
 mod replacing;
 mod rewriting;
 mod shortcuts;
@@ -25,6 +26,7 @@ pub use action::{Action, CloseChoice, DocumentAction, Export, LargeAction, ManyA
 use closing::Closing;
 use comparing::{Comparer, Pause};
 use files::{FileEvent, FileTasks};
+use recovery::Recovery;
 use replacing::Replacements;
 use rewriting::Rewriter;
 
@@ -46,6 +48,8 @@ pub struct Start {
     pub files: Vec<PathBuf>,
     /// Where settings are kept; `None` keeps them in memory only.
     pub settings: Option<PathBuf>,
+    /// Where copies of unsaved documents are kept; `None` keeps none.
+    pub recovery: Option<PathBuf>,
     /// Write a summary of every comparison here, for automatic tests.
     pub smoke_file: Option<PathBuf>,
 }
@@ -67,6 +71,7 @@ pub struct App {
     rewriter: Rewriter,
     files: FileTasks,
     replacements: Replacements,
+    recovery: Option<Recovery>,
     closing: Closing,
     /// The document that had the focus last.
     focused_side: Side,
@@ -112,6 +117,7 @@ impl App {
             rewriter: Rewriter::default(),
             files: FileTasks::default(),
             replacements: Replacements::default(),
+            recovery: start.recovery.map(Recovery::new),
             closing: Closing::default(),
             focused_side: Side::Left,
             select_after_comparing: None,
@@ -119,7 +125,9 @@ impl App {
             smoke_file: start.smoke_file,
         };
         app.compare(ctx, Pause::None);
-        if !start.files.is_empty() {
+        if start.files.is_empty() {
+            app.look_for_lost(ctx);
+        } else {
             let files = start.files.into_iter().take(2).collect();
             app.files.read(ctx, files, FileEvent::Started);
         }
@@ -290,6 +298,13 @@ impl eframe::App for App {
             self.apply(&ctx, frame, action);
         }
         self.save_settings(&ctx);
+        self.keep_copies(&ctx);
+    }
+
+    fn on_exit(&mut self) {
+        if let Some(recovery) = &mut self.recovery {
+            recovery.end();
+        }
     }
 
     fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {

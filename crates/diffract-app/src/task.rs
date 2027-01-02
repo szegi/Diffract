@@ -44,6 +44,11 @@ impl<T: Send + 'static> Task<T> {
         ctx.input(|i| i.time) - self.started >= UNNOTICED_SECONDS
     }
 
+    /// Wait for the end, whatever the result.
+    pub fn wait(self) {
+        let _ = self.result.recv();
+    }
+
     pub fn poll(&self) -> Poll<T> {
         match self.result.try_recv() {
             Ok(result) => Poll::Done(result),

@@ -98,6 +98,11 @@ struct Stored<'s> {
 
 const VERSION: u32 = 1;
 
+/// Where the app keeps its own files.
+pub fn folder() -> Option<PathBuf> {
+    Some(dirs::config_dir()?.join("Diffract"))
+}
+
 /// The settings file.
 pub struct SettingsFile {
     path: PathBuf,
@@ -107,10 +112,6 @@ pub struct SettingsFile {
 }
 
 impl SettingsFile {
-    pub fn default_path() -> Option<PathBuf> {
-        Some(dirs::config_dir()?.join("Diffract").join("settings.json"))
-    }
-
     /// Read the settings. A file that cannot be understood is kept under
     /// another name, and the message says so.
     pub fn load(path: PathBuf) -> (SettingsFile, Option<String>) {

@@ -11,8 +11,8 @@ fn main() -> ExitCode {
     match diffract::run(files.collect()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Diffract could not start: {error:#}");
-            let message = format!("Diffract could not start.\n\n{error:#}");
+            let message = format!("{error:#}");
+            eprintln!("{message}");
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Error)
                 .set_title("Diffract")
