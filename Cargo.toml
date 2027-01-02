@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/diffract-core", "crates/diffract-bigfile", "crates/diffract-app"]
 
 [workspace.package]
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 # The oldest compiler that egui accepts.
 rust-version = "1.95"
