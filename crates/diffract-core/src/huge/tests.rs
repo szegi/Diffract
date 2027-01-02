@@ -196,6 +196,50 @@ fn exact_keys() {
 }
 
 #[test]
+fn large_files_differ_where_documents_do() {
+    let keyed = Options {
+        array_match_key: Some("id".into()),
+        ..Options::default()
+    };
+    let compared_order = Options {
+        ignore_key_order: false,
+        null_equals_missing: true,
+        ..Options::default()
+    };
+    let ignoring = Options {
+        ignore_paths: vec!["x".into()],
+        ..keyed.clone()
+    };
+    for (left, right, opts) in [
+        (
+            r#"{"id":1,"s":[{"o":1},{"o":2}]}"#,
+            r#"{"id":1,"s":[{"o":2},{"o":1}]}"#,
+            &keyed,
+        ),
+        (r#"{"id":1,"s":[1,2]}"#, r#"{"id":1,"s":[2,1]}"#, &ignoring),
+        (
+            r#"{"id":7,"a":null}"#,
+            r#"{"a":null,"id":7}"#,
+            &compared_order,
+        ),
+        (
+            r#"{"id":1,"s":[{"id":1},{"id":2}]}"#,
+            r#"{"id":1,"s":[{"id":2},{"id":1}]}"#,
+            &keyed,
+        ),
+    ] {
+        let session = crate::compare(left, right, opts).session.unwrap();
+        let is_changed = u64::from(session.counts.total() > 0);
+        let large = go("same-rules", left, right, "id", opts.clone()).unwrap();
+        assert_eq!(
+            large.outcome.counts,
+            counts(1 - is_changed, is_changed, 0, 0),
+            "{left}"
+        );
+    }
+}
+
+#[test]
 fn array_records_and_broken_arrays() {
     let rows = plain(
         "rows",
@@ -212,6 +256,24 @@ fn array_records_and_broken_arrays() {
         (r#"[{"id":1},{"id":2}] [3]"#, "after the end", 2),
         (r#"[{"id":1},,{"id":2}]"#, "empty element", 2),
         (r#"[{"id":1},{"id":2},]"#, "comma after the last", 2),
+        (
+            r#"[{"id":1}},{"id":2}]"#,
+            "brace too many after record 1",
+            2,
+        ),
+        (
+            r#"[}{"id":1},{"id":2}]"#,
+            "brace too many before record 1",
+            2,
+        ),
+        (r#"[}"#, "brace too many", 0),
+        (
+            r#"[{"id":1},"id":5},{"id":2}]"#,
+            "brace too many after record 2",
+            2,
+        ),
+        (r#"[{"id":1},{"id":2}"#, "after record 2", 2),
+        (r#"[{"id":1},{"id":2"#, "after record 1", 1),
     ] {
         let out = plain("broken", whole, bad, "id").outcome;
         let problem = out.files.right.problem.as_ref().unwrap();

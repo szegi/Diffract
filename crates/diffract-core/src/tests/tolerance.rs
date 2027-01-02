@@ -57,6 +57,58 @@ fn long_arrays_line_up() {
     assert_eq!(kinds(&c), [("[0]".to_string(), "add")]);
 }
 
+fn without_order(a: &str, b: &str, tolerance: f64) -> Vec<(String, &'static str)> {
+    let options = Options {
+        ignore_array_order: true,
+        ..tolerant(tolerance)
+    };
+    kinds(&run(a, b, &options))
+}
+
+#[test]
+fn without_order_the_most_items_pair() {
+    assert_eq!(without_order("[1.0,1.2]", "[1.1,0.9]", 0.1), []);
+    assert_eq!(without_order("[1.0,1.1]", "[1.1,1.2]", 0.1), []);
+    let points = |list: &[f64]| {
+        let point = |x: &f64| format!(r#"{{"x":{x},"y":[1,{x}]}}"#);
+        format!("[{}]", list.iter().map(point).collect::<Vec<_>>().join(","))
+    };
+    let (a, b) = (points(&[1.0, 1.2]), points(&[1.1, 0.9]));
+    assert_eq!(without_order(&a, &b, 0.1), []);
+    assert_eq!(without_order(&format!("[{a}]"), &format!("[{b}]"), 0.1), []);
+    let (a, b) = (points(&[1.0, 1.1, 5.0]), points(&[7.0, 1.2, 1.1]));
+    assert_eq!(without_order(&a, &b, 0.1).len(), 2);
+}
+
+#[test]
+fn long_arrays_pair_without_order() {
+    let list = |numbers: &mut dyn Iterator<Item = u32>, shift: f64, object: bool| {
+        let item = |n: u32| match (f64::from(n) + shift, object) {
+            (n, true) => format!(r#"{{"x":{n},"y":1}}"#),
+            (n, false) => n.to_string(),
+        };
+        format!("[{}]", numbers.map(item).collect::<Vec<_>>().join(","))
+    };
+    for object in [false, true] {
+        for shift in [0.0, 0.0005] {
+            let a = list(&mut (0..3000), 0.0, object);
+            let b = list(&mut (0..3000).rev(), shift, object);
+            assert_eq!(without_order(&a, &b, 0.001), [], "{object} {shift}");
+        }
+    }
+}
+
+#[test]
+fn many_numbers_that_moved_are_found() {
+    let list = |from: u32| {
+        let numbers = (0..400).map(|n| ((n + from) % 400).to_string());
+        format!("[{}]", numbers.collect::<Vec<_>>().join(","))
+    };
+    let found = found(&list(0), &list(150), 0.01);
+    assert!(found.iter().all(|(_, kind)| *kind == "mov"), "{found:?}");
+    assert_eq!(found.len(), 150);
+}
+
 #[test]
 fn whole_numbers_are_compared_exactly() {
     let changed = |a, b, tolerance| !found(a, b, tolerance).is_empty();

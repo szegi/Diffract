@@ -207,38 +207,48 @@ impl<R: BufRead> Scanner<R> {
         self.pos += 1;
     }
 
-    fn cut_short(&mut self) {
+    /// The file ended within the array, after this many whole records.
+    fn cut_short(&mut self, records: u64) {
         self.note(format!(
-            "The array is never closed, so the file may be cut short (after record {})",
-            self.ordinal
+            "The array is never closed, so the file may be cut short (after record {records})"
         ));
     }
 
-    fn next_element(&mut self, buf: &mut Vec<u8>) -> io::Result<Option<u64>> {
-        // Between elements: a comma, or the end of the array.
-        if self.ordinal > 0 {
-            if self.peek()? == Some(b',') {
-                self.bump();
-                while self.peek()? == Some(b',') {
+    /// Go to the next element or the end of the array: past one comma, and
+    /// past what does not belong there.
+    fn skip_separators(&mut self) -> io::Result<()> {
+        let place = match self.ordinal {
+            0 => "before record 1".to_string(),
+            n => format!("after record {n}"),
+        };
+        let mut needs_comma = self.ordinal > 0;
+        loop {
+            match self.peek()? {
+                Some(b',') if needs_comma => {
+                    needs_comma = false;
                     self.bump();
-                    self.note(format!(
-                        "There is an empty element after record {}",
-                        self.ordinal
-                    ));
+                    if self.peek()? == Some(b']') && !self.lenient {
+                        self.note("There is a comma after the last element".to_string());
+                    }
                 }
-                if self.peek()? == Some(b']') && !self.lenient {
-                    self.note("There is a comma after the last element".to_string());
+                Some(b',') => {
+                    self.bump();
+                    self.note(format!("There is an empty element {place}"));
                 }
-            }
-        } else {
-            while self.peek()? == Some(b',') {
-                self.bump();
-                self.note("There is an empty element before record 1".to_string());
+                Some(b'}') => {
+                    self.bump();
+                    self.note(format!("There is a closing brace too many {place}"));
+                }
+                _ => return Ok(()),
             }
         }
+    }
+
+    fn next_element(&mut self, buf: &mut Vec<u8>) -> io::Result<Option<u64>> {
+        self.skip_separators()?;
         match self.peek()? {
             None => {
-                self.cut_short();
+                self.cut_short(self.ordinal);
                 return Ok(None);
             }
             Some(b']') => {
@@ -257,7 +267,8 @@ impl<R: BufRead> Scanner<R> {
             if chunk.is_empty() {
                 // A partial last element is handed out and will count as invalid
                 // unless it happens to be complete.
-                self.cut_short();
+                let is_complete = nest.depth == 0 && !nest.in_str;
+                self.cut_short(self.ordinal + u64::from(is_complete));
                 return Ok(Some(start));
             }
             let end = chunk

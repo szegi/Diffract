@@ -96,13 +96,6 @@ fn range(indices: &[usize]) -> Range<usize> {
     indices.first().map_or(0..0, |&i| i..i + indices.len())
 }
 
-fn moved_by(mut ops: Vec<Op>, left: usize, right: usize) -> Vec<Op> {
-    for op in &mut ops {
-        match op {
-            Op::Equal(i, j) => (*i, *j) = (*i + left, *j + right),
-            Op::Delete(i) => *i += left,
-            Op::Insert(j) => *j += right,
-        }
-    }
-    ops
+fn moved_by(ops: Vec<Op>, left: usize, right: usize) -> Vec<Op> {
+    ops.into_iter().map(|op| op.moved_by(left, right)).collect()
 }

@@ -1,6 +1,6 @@
 //! Recognising array items that changed position.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use super::array::{Arrays, Reported};
@@ -8,9 +8,6 @@ use super::similar::{match_similar, Sig};
 use super::walk::Walk;
 use super::{Change, ChangeKind};
 use crate::path::Seg;
-
-/// How many items with the same hash are looked at for each removed one.
-const MOST_CANDIDATES: usize = 100;
 
 /// A removed and an added item that are one item in two places.
 struct Move {
@@ -42,42 +39,23 @@ impl<'a, 'o> Walk<'a, 'o> {
 
     /// Items that moved without an edit, and the removed items that did not.
     fn exact_moves(&self, arrays: &Arrays<'a>) -> (Vec<Move>, Vec<Reported>) {
-        let mut waiting: HashMap<u64, VecDeque<Reported>> = HashMap::new();
-        let (left_hashes, right_hashes) = match &arrays.loose_hashes {
-            Some((left, right)) => (left, right),
-            None => (&arrays.left_hashes, &arrays.right_hashes),
-        };
-        for &added in &arrays.added {
-            let hash = right_hashes[added.item];
-            waiting.entry(hash).or_default().push_back(added);
-        }
+        let items = |list: &[Reported]| list.iter().map(|r| r.item).collect::<Vec<_>>();
+        let (removed, added) = (items(&arrays.removed), items(&arrays.added));
+        let mut matcher = self.matcher(arrays.left, arrays.right);
+        let partners: HashMap<usize, usize> = matcher.pairs(&removed, &added).into_iter().collect();
+        let added: HashMap<usize, Reported> = arrays.added.iter().map(|r| (r.item, *r)).collect();
         let (mut moves, mut unmatched) = (Vec::new(), Vec::new());
         for &removed in &arrays.removed {
-            let same_hash = waiting.get_mut(&left_hashes[removed.item]);
-            let added = same_hash.and_then(|queue| {
-                let mut candidates = queue.iter().take(MOST_CANDIDATES);
-                let at =
-                    candidates.position(|added| self.same_item(arrays, removed.item, added.item));
-                queue.remove(at?)
-            });
-            match added {
-                Some(added) => moves.push(Move {
+            match partners.get(&removed.item) {
+                Some(partner) => moves.push(Move {
                     removed,
-                    added,
+                    added: added[partner],
                     edited: false,
                 }),
                 None => unmatched.push(removed),
             }
         }
         (moves, unmatched)
-    }
-
-    fn same_item(&self, arrays: &Arrays<'a>, i: usize, j: usize) -> bool {
-        let (mut ls, mut rs) = (self.ls.clone(), self.rs.clone());
-        ls.push(Seg::Index(i));
-        rs.push(Seg::Index(j));
-        let (l, r) = (&arrays.left[i], &arrays.right[j]);
-        self.cmp.equal(l, r, &mut ls, &mut rs)
     }
 
     /// Objects that moved and were edited too.

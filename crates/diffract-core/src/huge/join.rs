@@ -143,8 +143,7 @@ impl<'c> Join<'c> {
     }
 
     fn pair(&mut self, l: &Entry, r: &Entry) -> io::Result<()> {
-        // (With a tolerance the fingerprint leaves the numbers out.)
-        if l.hash == r.hash && self.cfg.opts.number_tolerance <= 0.0 {
+        if l.hash == r.hash && self.cmp.hash_is_enough() {
             self.counts.same += 1;
             return Ok(());
         }

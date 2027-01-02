@@ -158,11 +158,13 @@ impl<'a, 'o> Walk<'a, 'o> {
     fn compare_key_order(&mut self, props: &Props<'a>, l: &Node, r: &Node) {
         let rm = props.right.list;
         let mut common = Vec::new();
-        for j in props
-            .left
-            .iter()
-            .filter_map(|(_, m)| props.right.find(&m.key))
-        {
+        for (_, m) in props.left.iter() {
+            let Some(j) = props.right.find(&m.key) else {
+                continue;
+            };
+            if self.cmp.is_missing(&m.node) || self.cmp.is_missing(&rm[j].node) {
+                continue;
+            }
             self.rs.push(Seg::Key(&rm[j].key));
             if !self.ignored_r() {
                 common.push(j);

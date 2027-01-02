@@ -1,7 +1,6 @@
 //! Equality under the options.
 
-use std::collections::HashMap;
-
+use super::matching::Matcher;
 use super::members::Members;
 use super::Options;
 use crate::json::{compact, Node, Number, Value};
@@ -76,7 +75,27 @@ impl<'o> Cmp<'o> {
     pub(super) fn may_be_unordered(&self, items: &[Node]) -> bool {
         let has_objects = || items.iter().any(|n| matches!(n.value, Value::Object(_)));
         self.o.ignore_array_order
-            || self.match_key().is_some() && (!self.ign.is_empty() || has_objects())
+            || match self.match_key() {
+                None => false,
+                Some(_) if self.is_key_sure() => self.is_keyed(items),
+                Some(_) => !self.ign.is_empty() || has_objects(),
+            }
+    }
+
+    /// Of two equal arrays, both have items with the match key or neither.
+    fn is_key_sure(&self) -> bool {
+        self.ign.is_empty() && !self.o.null_equals_missing
+    }
+
+    /// Not only do equal values have the same hash, but the same hash also
+    /// means that they are equal.
+    pub fn hash_is_enough(&self) -> bool {
+        !self.has_tolerance() && (self.match_key().is_none() || self.is_key_sure())
+    }
+
+    /// The options treat the property as one that is not there.
+    pub(super) fn is_missing(&self, node: &Node) -> bool {
+        self.o.null_equals_missing && matches!(node.value, Value::Null)
     }
 
     pub fn item_key(&self, n: &Node) -> Option<String> {
@@ -98,7 +117,7 @@ impl<'o> Cmp<'o> {
         self.o.number_tolerance > 0.0
     }
 
-    fn num_eq(&self, a: &Number, b: &Number) -> bool {
+    pub(super) fn num_eq(&self, a: &Number, b: &Number) -> bool {
         if a.same(b) {
             return true;
         }
@@ -173,15 +192,15 @@ impl<'o> Cmp<'o> {
                                 let ign = !self.ign.is_empty() && self.ignored(rs);
                                 let mut ok = ign || self.equal(&m.node, &b[j].node, ls, rs);
                                 rs.pop();
-                                if !self.o.ignore_key_order && !ign {
+                                let counts =
+                                    !self.is_missing(&m.node) && !self.is_missing(&b[j].node);
+                                if !self.o.ignore_key_order && !ign && counts {
                                     ok &= before.is_none_or(|p| p < j);
                                     before = Some(j);
                                 }
                                 ok
                             }
-                            None => {
-                                self.o.null_equals_missing && matches!(m.node.value, Value::Null)
-                            }
+                            None => self.is_missing(&m.node),
                         }
                     };
                     ls.pop();
@@ -193,7 +212,7 @@ impl<'o> Cmp<'o> {
                     if !bi.is_last(j) || ai.find(&m.key).is_some() {
                         continue;
                     }
-                    if self.o.null_equals_missing && matches!(m.node.value, Value::Null) {
+                    if self.is_missing(&m.node) {
                         continue;
                     }
                     rs.push(Seg::Key(&m.key));
@@ -213,52 +232,32 @@ impl<'o> Cmp<'o> {
         &self,
         a: &'a [Node],
         b: &'b [Node],
-        ls: &mut Vec<Seg<'a>>,
-        rs: &mut Vec<Seg<'b>>,
+        ls: &[Seg<'a>],
+        rs: &[Seg<'b>],
     ) -> bool {
-        let mut bucket: HashMap<u64, Vec<usize>> = HashMap::new();
-        let mut rcount = 0;
-        for (j, it) in b.iter().enumerate() {
-            rs.push(Seg::Index(j));
-            if self.ign.is_empty() || !self.ignored(rs) {
-                // Hashing borrows `rs` with lifetime 'b; it only pushes/pops.
-                let h = self.hash(it, rs);
-                bucket.entry(h).or_default().push(j);
-                rcount += 1;
-            }
-            rs.pop();
+        let mut matcher = Matcher {
+            cmp: self,
+            left: a,
+            right: b,
+            left_path: ls.to_vec(),
+            right_path: rs.to_vec(),
+        };
+        let (left, right) = (self.counted_items(a, ls), self.counted_items(b, rs));
+        matcher.all_pair(&left, &right)
+    }
+
+    /// The items of an array that are not ignored.
+    pub(super) fn counted_items(&self, items: &[Node], path: &[Seg]) -> Vec<usize> {
+        if self.ign.is_empty() {
+            return (0..items.len()).collect();
         }
-        let mut lcount = 0;
-        let mut used = vec![false; b.len()];
-        for (i, it) in a.iter().enumerate() {
-            ls.push(Seg::Index(i));
-            if !self.ign.is_empty() && self.ignored(ls) {
-                ls.pop();
-                continue;
-            }
-            lcount += 1;
-            let h = self.hash(it, ls);
-            let mut found = false;
-            if let Some(cands) = bucket.get(&h) {
-                for &j in cands {
-                    if used[j] {
-                        continue;
-                    }
-                    rs.push(Seg::Index(j));
-                    let eq = self.equal(it, &b[j], ls, rs);
-                    rs.pop();
-                    if eq {
-                        used[j] = true;
-                        found = true;
-                        break;
-                    }
-                }
-            }
-            ls.pop();
-            if !found {
-                return false;
-            }
-        }
-        lcount == rcount
+        let mut path = path.to_vec();
+        let mut is_counted = |i: &usize| {
+            path.push(Seg::Index(*i));
+            let ignored = self.ignored(&path);
+            path.pop();
+            !ignored
+        };
+        (0..items.len()).filter(|i| is_counted(i)).collect()
     }
 }

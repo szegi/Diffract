@@ -9,6 +9,7 @@ mod change;
 mod cmp;
 mod describe;
 mod hash;
+mod matching;
 mod members;
 mod moves;
 mod object;

@@ -121,3 +121,25 @@ fn tolerance_timing() {
         c.changes.len()
     );
 }
+
+/// Prints how long sequences take that have no unique items to go by.
+#[test]
+#[ignore = "measures time"]
+fn repetitive_timing() {
+    let mut seed = 7u64;
+    let mut random = |n: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) % n
+    };
+    for (what, values, shift) in [
+        ("unrelated", 5, 0),
+        ("disjoint", 5, 5),
+        ("rare", 100_000, 0),
+    ] {
+        let a: Vec<u64> = (0..1_000_000).map(|_| random(values)).collect();
+        let b: Vec<u64> = (0..1_000_000).map(|_| random(values) + shift).collect();
+        let start = std::time::Instant::now();
+        let ops = crate::seqdiff::diff(&a, &b);
+        eprintln!("{what}: {:?}, {} operations", start.elapsed(), ops.len());
+    }
+}

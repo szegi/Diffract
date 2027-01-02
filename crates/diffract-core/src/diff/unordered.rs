@@ -1,21 +1,17 @@
 //! Comparing arrays whose order does not count.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
+use super::matching::Matcher;
 use super::similar::{match_similar, Sig};
 use super::walk::Walk;
 use super::PatchOp;
 use crate::json::{raw_json, Node};
 use crate::path::Seg;
-
-/// Equal hashes looked at for each item, so that long runs of the same item
-/// stay fast.
-const MAX_CANDIDATES: usize = 1000;
+use crate::side::Sides;
 
 /// Which items of two arrays belong together.
 struct Pairing {
-    left_hashes: Vec<u64>,
-    right_hashes: Vec<u64>,
     left_ignored: Vec<bool>,
     right_ignored: Vec<bool>,
     /// Per left item: the right item it pairs with.
@@ -53,8 +49,6 @@ impl Pairing {
 impl<'a, 'o> Walk<'a, 'o> {
     pub(super) fn array_unordered(&mut self, la: &'a [Node], ra: &'a [Node]) {
         let mut pairing = Pairing {
-            left_hashes: self.hashes(la, &self.ls),
-            right_hashes: self.hashes(ra, &self.rs),
             left_ignored: self.ignored_items(la, &self.ls),
             right_ignored: self.ignored_items(ra, &self.rs),
             partner: vec![None; la.len()],
@@ -63,7 +57,10 @@ impl<'a, 'o> Walk<'a, 'o> {
         if self.cmp.match_key().is_some() {
             self.pair_by_key(&mut pairing, la, ra);
         }
-        self.pair_equal(&mut pairing, la, ra);
+        let (left, right) = (pairing.left_free(), pairing.right_free());
+        for (i, j) in self.matcher(la, ra).pairs(&left, &right) {
+            pairing.pair(i, j);
+        }
         self.pair_similar(&mut pairing, la, ra);
 
         // Modifications first (the original indices are still valid for the
@@ -97,58 +94,41 @@ impl<'a, 'o> Walk<'a, 'o> {
             .collect()
     }
 
-    /// Pair by match key; of several items with one key, equal ones first.
-    fn pair_by_key(&self, pairing: &mut Pairing, la: &[Node], ra: &[Node]) {
-        let mut by_key: HashMap<String, Vec<usize>> = HashMap::new();
-        for j in pairing.right_free() {
-            if let Some(key) = self.cmp.item_key(&ra[j]) {
-                by_key.entry(key).or_default().push(j);
-            }
-        }
-        let mut waiting: Vec<(usize, String)> = Vec::new();
-        for i in pairing.left_free() {
-            let Some(key) = self.cmp.item_key(&la[i]) else {
-                continue;
-            };
-            let Some(list) = by_key.get_mut(&key) else {
-                continue;
-            };
-            let equal = list
-                .iter()
-                .take(MAX_CANDIDATES)
-                .position(|&j| pairing.right_hashes[j] == pairing.left_hashes[i]);
-            match equal {
-                Some(at) => pairing.pair(i, list.remove(at)),
-                None => waiting.push((i, key)),
-            }
-        }
-        for list in by_key.values_mut() {
-            list.reverse();
-        }
-        for (i, key) in waiting {
-            if let Some(j) = by_key.get_mut(&key).and_then(Vec::pop) {
-                pairing.pair(i, j);
-            }
+    /// Finds equal items in the arrays that are being compared.
+    pub(super) fn matcher(&self, la: &'a [Node], ra: &'a [Node]) -> Matcher<'o, 'o, 'a, 'a> {
+        Matcher {
+            cmp: self.cmp,
+            left: la,
+            right: ra,
+            left_path: self.ls.clone(),
+            right_path: self.rs.clone(),
         }
     }
 
-    fn pair_equal(&self, pairing: &mut Pairing, la: &'a [Node], ra: &'a [Node]) {
-        let mut by_hash: HashMap<u64, VecDeque<usize>> = HashMap::new();
-        for j in pairing.right_free() {
-            let hash = pairing.right_hashes[j];
-            by_hash.entry(hash).or_default().push_back(j);
-        }
+    /// Pair by match key; of several items with one key, equal ones first.
+    fn pair_by_key(&self, pairing: &mut Pairing, la: &'a [Node], ra: &'a [Node]) {
+        let mut by_key: HashMap<String, Sides<Vec<usize>>> = HashMap::new();
         for i in pairing.left_free() {
-            let Some(candidates) = by_hash.get_mut(&pairing.left_hashes[i]) else {
-                continue;
-            };
-            let equal = candidates.iter().take(MAX_CANDIDATES).position(|&j| {
-                let (mut ls, mut rs) = (self.ls.clone(), self.rs.clone());
-                ls.push(Seg::Index(i));
-                rs.push(Seg::Index(j));
-                self.cmp.equal(&la[i], &ra[j], &mut ls, &mut rs)
-            });
-            if let Some(j) = equal.and_then(|at| candidates.remove(at)) {
+            if let Some(key) = self.cmp.item_key(&la[i]) {
+                by_key.entry(key).or_default().left.push(i);
+            }
+        }
+        for j in pairing.right_free() {
+            let key = self.cmp.item_key(&ra[j]);
+            if let Some(same) = key.and_then(|key| by_key.get_mut(&key)) {
+                same.right.push(j);
+            }
+        }
+        for Sides { left, right } in by_key.into_values() {
+            if left.len() > 1 || right.len() > 1 {
+                for (i, j) in self.matcher(la, ra).pairs(&left, &right) {
+                    pairing.pair(i, j);
+                }
+            }
+            let left = left.into_iter().filter(|&i| pairing.partner[i].is_none());
+            let right = right.into_iter().filter(|&j| !pairing.right_used[j]);
+            let rest: Vec<(usize, usize)> = left.zip(right).collect();
+            for (i, j) in rest {
                 pairing.pair(i, j);
             }
         }

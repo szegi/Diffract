@@ -3,6 +3,8 @@
 //! Every node remembers where it came from in the original text, so the UI can
 //! select the exact source of a difference in both documents.
 
+use std::cmp::Ordering;
+
 mod parser;
 #[cfg(test)]
 mod tests;
@@ -64,6 +66,33 @@ pub struct Decimal {
     pub digits: Vec<u8>,
     /// The value is `digits` × 10^`exp`.
     pub exp: i64,
+}
+
+impl Ord for Decimal {
+    fn cmp(&self, other: &Decimal) -> Ordering {
+        let sign = |d: &Decimal| match (d.digits.is_empty(), d.negative) {
+            (true, _) => 0,
+            (false, true) => -1,
+            (false, false) => 1,
+        };
+        // Digits before the point, which decide unless they are as many.
+        let magnitude = |d: &Decimal| d.exp.saturating_add(d.digits.len() as i64);
+        sign(self).cmp(&sign(other)).then_with(|| {
+            let sizes = magnitude(self).cmp(&magnitude(other));
+            let order = sizes.then_with(|| self.digits.cmp(&other.digits));
+            if self.negative {
+                order.reverse()
+            } else {
+                order
+            }
+        })
+    }
+}
+
+impl PartialOrd for Decimal {
+    fn partial_cmp(&self, other: &Decimal) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 impl Number {
