@@ -107,3 +107,31 @@ impl History {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn states_of_forgotten_edits_are_unknown() {
+        let mut history = History::default();
+        let first = history.state();
+        let mut states = Vec::new();
+        for at in 0..MAX_EDITS + 2 {
+            let state = TextState::new();
+            states.push(state);
+            history.record(Edit {
+                at,
+                removed: String::new(),
+                inserted: "ab".into(),
+                before: Cursor::at(at),
+                after: Cursor::at(at),
+                state,
+            });
+        }
+        assert!(!history.knows(first) && !history.knows(states[0]));
+        assert!(history.knows(states[1]));
+        while history.undo().is_some() {}
+        assert_eq!(history.state(), states[1], "the text before the edits kept");
+    }
+}

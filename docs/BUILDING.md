@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- A current stable [Rust](https://rustup.rs)
+- A current stable [Rust](https://rustup.rs), 1.95 or later
 - **Windows**: Microsoft C++ Build Tools ("Desktop development with C++")
 - **macOS**: Xcode Command Line Tools (`xcode-select --install`)
 - **Linux**: a C compiler (`build-essential` on Debian and Ubuntu). To run, the app needs `libxkbcommon`, `libxkbcommon-x11` on X11, and a Vulkan or OpenGL driver, which desktop systems have.
@@ -40,11 +40,11 @@ The tests cover the parser, every comparison option, the table, large-file mode,
 
 ## Continuous integration and releases
 
-`.github/workflows/build.yml` runs on every push to `main` and on pull requests. It runs the tests on Windows, macOS and Linux, builds all installers, and starts each built app with two files to check that it compares them.
+`.github/workflows/build.yml` runs on every push to `main` and on pull requests. It checks the formatting and lints, runs the tests on Windows, macOS and Linux, builds all installers, and starts each built app with two files to check that it compares them.
 
 To release:
 
-1. Set the version in the `Cargo.toml` of each crate in `crates/`.
+1. Set the version in the `Cargo.toml` at the top, and run `cargo check` to update `Cargo.lock`.
 2. Write `.github/release-notes/vX.Y.Z.md`.
 3. Push the tag `vX.Y.Z`.
 

@@ -11,6 +11,18 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    name: Format and lints
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings -W clippy::too_many_lines -W clippy::cognitive_complexity
+
   test:
     name: Tests (${{ matrix.os }})
     strategy:
@@ -85,6 +97,7 @@ jobs:
           tools=~/.cache/.cargo-packager/AppImage
           mkdir -p "$tools"
           curl -fsSL -o "$tools/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          echo "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f  $tools/AppRun-x86_64" | sha256sum --check
           chmod 755 "$tools/AppRun-x86_64"
       - name: Make the installers
         shell: bash
@@ -141,7 +154,7 @@ jobs:
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, build]
+    needs: [lint, test, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

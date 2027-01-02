@@ -10,6 +10,7 @@
 - [Large files](#large-files)
 - [Export](#export)
 - [Keyboard](#keyboard)
+- [Problems](#problems)
 - [Limits](#limits)
 
 ## Input
@@ -18,10 +19,12 @@
 - Start with files: `diffract old.json new.json` in a terminal (on Windows and macOS give the full path of the program), or *Open with* on a `.json` file (Windows and Linux).
 - Syntax errors show the line and column, with a *Go to error* button.
 - *Format*, *Minify*, *Sort*, *Copy*, *Save* and *Clear* work on one side. *Swap* exchanges the two.
-- Actions that replace a whole document offer *Undo*.
+- Actions that replace a whole document offer *Undo*. <kbd>Ctrl</kbd>+<kbd>Z</kbd> in the editor does the same once its own steps are used up, and <kbd>Ctrl</kbd>+<kbd>Y</kbd> goes forward again.
+- *Format*, *Minify* and *Sort* remove comments and say so. <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings them back.
 - Closing the window asks first when you changed a document and did not save it. A pasted document that you did not change is not asked about.
-- Saving replaces a file only once the new one is complete, so a crash does not leave half of it.
-- Files must be UTF-8, or UTF-16 with a byte order mark. Other encodings are refused, because guessing could change the data. Windows line endings are kept when you save.
+- Saving replaces a file only once the new one is complete, so a crash does not leave half of it. A file that has hard links is written in place instead, so that all its names keep leading to it.
+- After a crash or a power cut, documents that were not saved come back at the next start without files. For this, a copy is kept in Diffract's configuration folder from a few seconds after a change until you save the document or close the window.
+- Files must be UTF-8, or UTF-16 with a byte order mark. Other encodings are refused, because guessing could change the data. The encoding, the byte order mark and Windows line endings are kept when you save.
 
 ## Views
 
@@ -33,6 +36,8 @@
 | **Table** | An array of objects as a table (see below). |
 | **Many** | The Original against several files (see below). |
 | **Large files** | Files of any size, read, searched and compared from disk ([Large files](#large-files)). |
+
+When array items are paired by likeness or by a property, Modified shows them in the order of the Original, and its heading says so.
 
 In the diff views, click a coloured line to select its difference. Drag to select text, double-click for a word, and copy with <kbd>Ctrl</kbd>+<kbd>C</kbd>. Right-click a line to copy all of it or to show it in the editors.
 
@@ -47,6 +52,7 @@ Add files with *Add files…*, by dropping them on the view, or with *Add Modifi
 ## Differences list
 
 - **Grouped** collapses differences that repeat across array items into one line, such as "`items[*].price` Changed in 59 of 240 items". Click to expand. **All** is the flat list.
+- Long values are shortened at the start to show where they differ.
 - The buttons at the top show one kind of difference only. The search box looks in paths and values.
 - The panel below shows the full path and both values, with *Copy path*, *Ignore this path* and *Sort this array by …*.
 
@@ -70,7 +76,7 @@ Add files with *Add files…*, by dropping them on the view, or with *Add Modifi
 | Match array items by property | Pairs items that have the same value in, for example, `id`. |
 | Show moved items as moves, renamed properties as renames | On by default. |
 | Ignore letter case; ignore leading and trailing spaces | For string values. |
-| Ignore invisible characters and accent encoding | Treats these strings as equal. |
+| Ignore invisible characters and accent encoding | Treats these strings as equal. Accents are recognised on Latin letters. |
 | Compare JSON, JWT and base64 inside strings | On by default. |
 | Treat null as a missing property | `{"a": null}` equals `{}`. |
 | Number tolerance | Numbers no further apart than this are equal. `0.01` or `0,01`. |
@@ -136,6 +142,8 @@ Files over 50 MB open here by themselves, for reading only. *View* does the same
 - **Diff as text**, **Markdown report**, and a list of changed **paths**.
 - **Original or Modified as shown**: formatted, and filtered if the field filter is on.
 
+An export that you ask for while a comparison is running waits for it, so it always belongs to the texts in the editors.
+
 ## Keyboard
 
 On macOS use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>.
@@ -152,9 +160,17 @@ On macOS use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>.
 | <kbd>F3</kbd>, <kbd>Shift</kbd>+<kbd>F3</kbd> | Next and previous match in a large file |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | Options |
 
+## Problems
+
+- If the settings file cannot be read, it is kept under another name and the app starts with its defaults. A single setting that is not understood falls back to its default and leaves the others alone; the file as it was is kept as `settings.unreadable-1.json`.
+- If Diffract stops unexpectedly, it writes what happened to `crash.txt`. That file has no documents in it, but an error message can quote a few characters.
+- Both are in Diffract's configuration folder: `%APPDATA%\Diffract` on Windows, `~/Library/Application Support/Diffract` on macOS, `~/.config/Diffract` on Linux.
+
 ## Limits
 
-- The table shows the first 80 columns.
+- The table shows the first 80 columns, and offers the largest 500 arrays.
+- The editors mark up to 50,000 lines with differences.
+- Large files list the 200 fields that differ most. The full report has all.
 - Documents may be nested up to 4,000 levels.
 - Large files must be UTF-8 to be read and searched. The first 100,000 matches are listed; all are counted. Up to 64 MB can be copied at once.
 - In large-file mode one record may be up to 32 MB, and comments are not supported between array elements.

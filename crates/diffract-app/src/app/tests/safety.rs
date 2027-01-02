@@ -126,6 +126,19 @@ fn the_window_closes_once_everything_is_saved() {
 }
 
 #[test]
+fn the_window_waits_for_a_file_that_is_written() {
+    let mut driver = Driver::new();
+    let ctx = driver.harness.ctx.clone();
+    let writing = driver.app().files.hold(&ctx);
+    assert!(!closes(&mut driver, true));
+    assert!(!closes(&mut driver, false));
+    assert!(!closes(&mut driver, true), "asking again does not help");
+    drop(writing);
+    driver.settle();
+    assert!(closes(&mut driver, true));
+}
+
+#[test]
 fn swapping_and_undo_keep_track_of_changes() {
     let mut driver = Driver::new();
     driver.set_documents("[1]", "[2]");

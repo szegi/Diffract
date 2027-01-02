@@ -123,7 +123,6 @@ Not everything follows the arrows:
 
 - Everything that is drawn uses the `Action` type, which lives in `app/`. This is deliberate.
 - `model/` and [`settings.rs`](../crates/diffract-app/src/settings.rs) use each other, because the settings are part of the model.
-- `sidebar/` and [`views/empty.rs`](../crates/diffract-app/src/views/empty.rs) borrow `describe_error` from [`views/edit.rs`](../crates/diffract-app/src/views/edit.rs).
 
 [`task.rs`](../crates/diffract-app/src/task.rs) and [`format.rs`](../crates/diffract-app/src/format.rs) are small helpers, and [`report.rs`](../crates/diffract-app/src/report.rs) writes the Markdown report from the model.
 
@@ -134,17 +133,21 @@ What the app knows is kept in two places:
 
 `Settings` ([`settings.rs`](../crates/diffract-app/src/settings.rs)) is the part of the model that survives a restart. It is written to `Diffract/settings.json` in the user's configuration folder whenever it has changed. A settings file that cannot be read is never overwritten: it is renamed, and the app says so. If even that fails, nothing is saved until the next start.
 
-The documents are not saved between starts. Closing the window asks about documents that somebody changed and did not save ([`app/closing.rs`](../crates/diffract-app/src/app/closing.rs)). Text that was only opened or pasted does not count. Every edit gives the text a new `TextState` ([`editor/state.rs`](../crates/diffract-app/src/editor/state.rs)) and undo returns to the earlier one, so a document is unsaved when its state is not the one that was opened or saved last.
+A single setting that is not understood gets its default, and a copy of the file is kept.
 
-Files are saved through [`replace.rs`](../crates/diffract-app/src/replace.rs): the new content is written to a second file beside the old one, and takes its place only when it is complete on the disk.
+The documents are not saved between starts, except after a crash. [`app/recovery.rs`](../crates/diffract-app/src/app/recovery.rs) writes copies of unsaved documents to a folder of this process, a few seconds after a change, and `on_exit` removes it. The folder has a locked file in it. At a start without files, a folder whose lock is free belongs to a process that crashed, and its documents are restored. A folder is tried twice at most, in case its documents are what the app stops at.
 
-Replacing a whole document (open, paste, drop, clear) also discards the undo history of its editor. `App::before` holds one step back, which can only be reached from the message on screen.
+Closing the window asks about documents that somebody changed and did not save ([`app/closing.rs`](../crates/diffract-app/src/app/closing.rs)). Text that was only opened or pasted does not count. Every edit gives the text a new `TextState` ([`editor/state.rs`](../crates/diffract-app/src/editor/state.rs)) and undo returns to the earlier one, so a document is unsaved when its state is not the one that was opened or saved last.
+
+Files are saved through [`replace.rs`](../crates/diffract-app/src/replace.rs): the new content is written to a second file beside the old one, and takes its place only when it is complete on the disk. A document remembers the `Encoding` its file had.
+
+Replacing a whole document (open, paste, drop, clear) also discards the undo history of its editor. [`app/replacing.rs`](../crates/diffract-app/src/app/replacing.rs) keeps what was replaced, and brings it back from the message on screen or when the editor has nothing left to undo.
 
 ### Starting and failing
 
 [`main.rs`](../crates/diffract-app/src/main.rs) passes the files from the command line to `run` in [`lib.rs`](../crates/diffract-app/src/lib.rs), which sets up the window and the graphics. At most two files are opened. `DIFFRACT_SMOKE_FILE` names a file that gets the counts of the first comparison, so that the build can check that an installed app works.
 
-A panic in a `Task` becomes a message in the window. A panic on the interface thread ends the program, and both documents are lost. Release builds for Windows have no console, and no logger is installed, so nothing is written down either.
+A panic in a `Task` becomes a message in the window. A panic on the interface thread ends the program: `run` catches it and shows a message, and the next start restores unsaved documents. Every panic is written to `crash.txt` beside the settings ([`crash.rs`](../crates/diffract-app/src/crash.rs)), because release builds for Windows have no console and no logger is installed.
 
 ## 4. One frame: views ask, the app acts
 
@@ -213,12 +216,14 @@ stateDiagram-v2
     Idle --> Waiting: schedule()
     Waiting --> Running: the pause is over
     Running --> Idle: done, the result is shown
-    Running --> Outdated: schedule()
-    Outdated --> Waiting: done, the result is thrown away
-    Outdated --> Running: done, and the pause is already over
+    Running --> Stopping: schedule()
+    Stopping --> Waiting: stopped, there is no result
+    Stopping --> Running: stopped, and the pause is already over
 ```
 
-The pause is 0 after a click, 0.35 seconds while somebody types in an option, and 0.22 to 0.9 seconds while somebody types in a document, depending on its size. Every further `schedule()` starts the wait over. Only one comparison runs at a time, and it cannot be cancelled: after an edit, the next one waits for it to end.
+The pause is 0 after a click, 0.35 seconds while somebody types in an option, and 0.22 to 0.9 seconds while somebody types in a document, depending on its size. Every further `schedule()` starts the wait over. Only one comparison runs at a time. `schedule()` sets a flag that the running one looks at between its steps, and the next one waits for it to end.
+
+A comparison is of certain `Inputs`: two `TextState`s and the options. When only the `Display` part of the options changed, such as the indentation, `Outcome::displayed` lays the finished comparison out again without comparing. Exports wait until the comparison on screen has the current inputs.
 
 Until a new comparison is there, the views show the previous one. Its spans belong to the text as it was, so they can be off while somebody types. The previous comparison also stays in memory, which is why a view that is not shown must not hold on to an `Arc<Comparison>`.
 
@@ -298,7 +303,7 @@ classDiagram
 ```
 
 - A **`Node`** remembers its **`Span`**: where it was in the source text. That is how "Show in editors" can select the right characters.
-- A **change is known by its index** in `Comparison::changes`. The selected difference, the owner of a line and `Action::Select` all use this number. It is valid only for that comparison, so after a new one the app looks the selected difference up again by its path and kind (`show_comparison` in [`app/navigation.rs`](../crates/diffract-app/src/app/navigation.rs)). A new comparison can arrive between an action and the frame that draws it. So whatever keeps such a number from one frame to the next has to forget it in `forget_changes`, which `show_comparison` calls.
+- A **change is known by its index** in `Comparison::changes`. The selected difference and the owner of a line use this number. It is valid only for that comparison, so after a new one the app looks the selected difference up again by its path and kind (`show_comparison` in [`app/navigation.rs`](../crates/diffract-app/src/app/navigation.rs)). Actions carry a `ChangeId` instead, which also names the comparison, and `apply` ignores one that is out of date. Whatever keeps a bare number from one frame to the next has to forget it in `forget_changes`, which `show_comparison` calls.
 - The app has a `Comparison` of its own in [`model/comparison.rs`](../crates/diffract-app/src/model/comparison.rs). It wraps the `Outcome` and adds what drawing needs, such as the widest line. Three more names exist twice: `Document` (in the engine the state of a parsed text, in the app what is being edited), `Outcome` (of a comparison, and of comparing record files) and `FilterMode` (the app has its own, so that the engine does not need `serde`).
 
 ## 7. How differences are found
@@ -331,7 +336,7 @@ Arrays are the interesting part, because an item has no name that says which one
 
 ![Pairing the items of two arrays](architecture/array.svg)
 
-1. [`seqdiff.rs`](../crates/diffract-core/src/seqdiff.rs) compares the lists of hashes with Myers' algorithm. For inputs that are very large and very different it first splits them at items that occur once on each side. With a number tolerance hashes cannot tell which numbers are close enough, so [`tolerant.rs`](../crates/diffract-core/src/diff/tolerant.rs) runs the same algorithm on the items themselves.
+1. [`seqdiff.rs`](../crates/diffract-core/src/seqdiff.rs) compares the lists of hashes with Myers' algorithm. For inputs that are very large and very different it first splits them at items that occur once on each side. With a number tolerance hashes cannot tell which numbers are close enough, so [`tolerant.rs`](../crates/diffract-core/src/diff/tolerant.rs) runs the same algorithm on the items themselves. Where order does not count, [`matching.rs`](../crates/diffract-core/src/diff/matching.rs) then looks for the largest number of equal pairs, because one number can be close to several.
 2. What was deleted and inserted at the same place is paired when it looks like the same item. Scalars pair with scalars and arrays with arrays, in order. For objects [`similar.rs`](../crates/diffract-core/src/diff/similar.rs) decides: the same identifier (`id`, `uuid`, `sku` and so on) or half of the properties in common. An item whose identifier exists elsewhere on the other side is never paired with a different one. One object replaced by one with the same property names counts as edited too, unless it has an identifier or occurs elsewhere.
 3. An item removed in one place and added in another becomes one `Moved` change.
 4. The rest is `Removed` or `Added`.
@@ -362,7 +367,7 @@ No view lays out all lines. The rows of a view all have the same height, 20 poin
 
 - **[`widgets/scroll.rs`](../crates/diffract-app/src/widgets/scroll.rs)** replaces egui's scroll area for long content. egui keeps positions as `f32`, which is too coarse for millions of rows, and it cannot keep two panes in step.
 - **[`editor/`](../crates/diffract-app/src/editor/mod.rs)** is our own text editor, because egui's lays the whole text out. [`buffer.rs`](../crates/diffract-app/src/editor/buffer.rs) is the text with an index of its lines, [`commands.rs`](../crates/diffract-app/src/editor/commands.rs) changes it, [`history.rs`](../crates/diffract-app/src/editor/history.rs) is undo, [`input.rs`](../crates/diffract-app/src/editor/input.rs) turns keys into commands, and [`view.rs`](../crates/diffract-app/src/editor/view.rs) draws it.
-- **[`code/`](../crates/diffract-app/src/code/mod.rs)** turns one line of JSON into coloured text: tokens, invisible characters made visible, and the selected part. The diff views and the viewer for large files both use it.
+- **[`code/`](../crates/diffract-app/src/code/mod.rs)** turns one line of JSON into coloured text: tokens, invisible characters made visible, and the selected part. The diff views and the viewer for large files both use it. egui draws text in the order of memory, so [`code/bidi.rs`](../crates/diffract-app/src/code/bidi.rs) puts Hebrew and Arabic into the order of the screen, and translates between places on screen and in the text.
 - **Very long lines** are cut in the diff views. The editor lays out only the part of them that is visible.
 
 Two things still depend on the number of differences: the overview strip goes through all of them in every frame, and typing in the filter of the list builds the list again.
@@ -456,7 +461,7 @@ driver.shot("my-change");
 
 ### Add a comparison option
 
-1. Add a field with a comment and a default to `Options` in [`diff/options.rs`](../crates/diffract-core/src/diff/options.rs).
+1. Add a field with a comment and a default to `Options` in [`diff/options.rs`](../crates/diffract-core/src/diff/options.rs). If it changes only how documents are shown, it belongs to `Display`, and steps 2 and 3 do not apply.
 2. Use it in the engine. If it changes what is equal, change **both** `Cmp::equal` and `Cmp::hash`. Otherwise arrays and record files give wrong results. Three places are easy to miss:
    - Strings: `Cmp::norm` serves both methods, but `Cmp::equal` has a shortcut in front of it that names the options.
    - Match keys have their own comparison in `Cmp::item_key` and [`huge/key.rs`](../crates/diffract-core/src/huge/key.rs).
@@ -504,6 +509,6 @@ Before you push:
 
 ```sh
 cargo fmt
-cargo clippy --all-targets -- -W clippy::too_many_lines -W clippy::cognitive_complexity
+cargo clippy --workspace --all-targets -- -W clippy::too_many_lines -W clippy::cognitive_complexity
 cargo test
 ```

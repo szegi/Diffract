@@ -1,11 +1,12 @@
 [package]
 name = "diffract-bigfile"
-version = "1.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 description = "Reading and searching text files that are too large to load, used by Diffract"
-repository = "https://github.com/szegi/Diffract"
-license = "MIT"
-publish = false
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [dependencies]
 memchr = "2"

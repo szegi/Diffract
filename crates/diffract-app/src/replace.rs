@@ -216,6 +216,22 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     }
 
+    /// Whoever has the old file open goes on reading it, so there was never a
+    /// half-written one.
+    #[test]
+    fn the_new_file_takes_the_place_of_the_old_one() {
+        use std::io::Read as _;
+        let folder = folder();
+        let path = folder.path().join("a.json");
+        fs::write(&path, "old").unwrap();
+        let mut open = File::open(&path).unwrap();
+        write(&path, "new").unwrap();
+        let mut text = String::new();
+        open.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "old");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    }
+
     #[test]
     fn hard_links_lead_to_the_new_text() {
         let folder = folder();

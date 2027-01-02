@@ -83,6 +83,19 @@ impl FileTasks {
         self.0.is_empty()
     }
 
+    /// Writes until the sender is gone.
+    #[cfg(test)]
+    pub fn hold(&mut self, ctx: &Context) -> std::sync::mpsc::Sender<()> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.start(ctx, move |_| {
+            let _ = receiver.recv();
+            FileEvent::Cancelled
+        });
+        let stage = self.0.last().map(|file| &file.stage);
+        stage.inspect(|stage| stage.is_writing.store(true, Ordering::Relaxed));
+        sender
+    }
+
     /// A file would not be saved if the program ended now, or its result is
     /// not known yet.
     pub fn is_writing(&self) -> bool {
