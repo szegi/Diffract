@@ -76,8 +76,11 @@ impl App {
         let options = self.model.settings.options.to_core(&Default::default());
         let task = Task::spawn(ctx, move || {
             let changed = with_big_stack(|| transform(&text, how, &options))?;
-            let changed = changed
+            let mut changed = changed
                 .map_err(|error| format!("{} isn't valid JSON: {}", side.name(), error.message))?;
+            if text.ends_with('\n') {
+                changed.push('\n');
+            }
             Ok((changed != text).then(|| Rewritten {
                 text: Rewrite::new(changed),
                 lost_comments: options.lenient && has_comments(&text),

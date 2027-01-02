@@ -421,10 +421,13 @@ fn undo_follows_documents_that_were_swapped() {
     driver.set_documents("[1]", "[2]");
     driver.act(Action::Document(Side::Left, DocumentAction::Clear));
     driver.act(Action::Swap);
+    // First the swap is taken back, then what came before it.
+    driver.act(Action::Undo(None));
+    assert!(driver.app().model.documents.left.is_blank());
     driver.act(Action::Undo(None));
     let documents = &driver.app().model.documents;
-    assert_eq!(documents.left.text(), "[2]");
-    assert_eq!(documents.right.text(), "[1]");
+    assert_eq!(documents.left.text(), "[1]");
+    assert_eq!(documents.right.text(), "[2]");
 }
 
 #[test]

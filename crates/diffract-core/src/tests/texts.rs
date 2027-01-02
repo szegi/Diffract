@@ -47,3 +47,9 @@ fn files_that_are_not_text_are_refused() {
         .unwrap_err()
         .contains("line 2"));
 }
+
+#[test]
+fn utf16_without_a_mark_is_refused() {
+    let bytes = "{}".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert!(crate::decode_text(bytes).unwrap_err().contains("UTF-16"));
+}

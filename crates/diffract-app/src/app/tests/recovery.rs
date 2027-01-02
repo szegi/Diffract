@@ -4,7 +4,8 @@ use diffract_core::Side;
 use eframe::App as _;
 
 use super::driver::{Driver, TestFolder};
-use super::safety::type_into;
+use super::safety::{saved, type_into};
+use crate::app::files::{FileEvent, Saved};
 use crate::app::Start;
 use crate::model::View;
 
@@ -33,6 +34,24 @@ fn documents_that_stop_the_app_are_not_opened_forever() {
         assert_eq!(text == "[1]", is_restored);
     }
     assert_eq!(copies(&folder), 1, "the text is not thrown away");
+}
+
+#[test]
+fn nothing_stays_of_documents_that_were_saved() {
+    let folder = TestFolder::new("recovery-saved");
+    let mut driver = start(&folder);
+    let state = type_into(&mut driver, Side::Left, "[1]");
+    wait(&mut driver);
+    let event = Saved {
+        message: String::new(),
+        state: Some(state),
+    };
+    saved(&mut driver, FileEvent::Saved(event, "new.json".into()));
+    wait(&mut driver);
+    drop(driver);
+    assert_eq!(copies(&folder), 1);
+    assert!(start(&folder).app().model.documents.left.is_blank());
+    assert_eq!(copies(&folder), 0);
 }
 
 /// Longer than changes wait for their copy.

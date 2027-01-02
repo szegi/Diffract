@@ -70,6 +70,23 @@ fn everything_can_be_reached_in_the_smallest_window() {
 }
 
 #[test]
+fn sort_rules_have_room_for_paths() {
+    for size in [SMALL, vec2(1440.0, 900.0)] {
+        let mut driver = Driver::with(size, Start::default());
+        let options = &mut driver.app().model.settings.options;
+        options.sort_array("orders[*].lines", "product.name");
+        driver.act(Action::ToggleOptions);
+        for text in ["orders[*].lines", "product.name"] {
+            let mut fields = driver.harness.query_all_by_role(Role::TextInput);
+            let field = fields.find(|n| n.accesskit_node().value().as_deref() == Some(text));
+            let width = field.expect(text).rect().width();
+            assert!(width >= 170.0, "{text}: {width}");
+        }
+        driver.shot(&format!("sort-rules-{}", size.x));
+    }
+}
+
+#[test]
 fn differences_that_are_not_listed_are_explained() {
     let mut driver = Driver::new();
     driver.set_documents(r#"{"a": 1}"#, r#"{"a": 2}"#);

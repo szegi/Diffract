@@ -156,11 +156,13 @@ impl Recovery {
         folders.sort();
         folders.into_iter().rev().find_map(|(_, path)| {
             let folder = Folder::take_over(path)?;
-            if !folder.may_be_tried() {
+            let documents = read(&folder.path);
+            if documents.is_empty() && folder.is_finished() {
+                remove(Some(folder));
                 return None;
             }
-            let documents = read(&folder.path);
-            (!documents.is_empty()).then_some(Lost { folder, documents })
+            let is_tried = !documents.is_empty() && folder.may_be_tried();
+            is_tried.then_some(Lost { folder, documents })
         })
     }
 }
@@ -186,6 +188,13 @@ impl Folder {
 }
 
 impl Folder {
+    /// Everything in it was saved before the app stopped.
+    fn is_finished(&self) -> bool {
+        let contents = fs::read(self.path.join(CONTENTS)).ok();
+        let contents = contents.and_then(|c| serde_json::from_slice::<Contents>(&c).ok());
+        contents.is_some_and(|c| c.original.is_none() && c.modified.is_none())
+    }
+
     /// Counts how often its documents were opened. They may be what the app
     /// stops at, and it has to start again some time. Then they stay here.
     fn may_be_tried(&self) -> bool {

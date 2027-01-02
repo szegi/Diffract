@@ -53,6 +53,10 @@ pub fn decode_text(mut bytes: Vec<u8>) -> Result<(String, Encoding), String> {
         let line = e.as_bytes()[..at].iter().filter(|b| **b == b'\n').count() + 1;
         format!("it is not UTF-8 text (first problem on line {line}). Save it as UTF-8 and open it again")
     })?;
+    // UTF-16 without a mark passes for UTF-8 when it is only ASCII.
+    if text.contains('\0') {
+        return Err("it is not UTF-8 text, but perhaps UTF-16 without a byte order mark. Save it as UTF-8 and open it again".into());
+    }
     Ok((text, encoding))
 }
 

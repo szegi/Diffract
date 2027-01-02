@@ -19,11 +19,11 @@
 - Start with files: `diffract old.json new.json` in a terminal (on Windows and macOS give the full path of the program), or *Open with* on a `.json` file (Windows and Linux).
 - Syntax errors show the line and column, with a *Go to error* button.
 - *Format*, *Minify*, *Sort*, *Copy*, *Save* and *Clear* work on one side. *Swap* exchanges the two.
-- Actions that replace a whole document offer *Undo*. <kbd>Ctrl</kbd>+<kbd>Z</kbd> in the editor does the same once its own steps are used up, and <kbd>Ctrl</kbd>+<kbd>Y</kbd> goes forward again.
+- Actions that replace a whole document offer *Undo*. <kbd>Ctrl</kbd>+<kbd>Z</kbd> in the editor does the same, and takes back *Swap*, once its own steps are used up, and <kbd>Ctrl</kbd>+<kbd>Y</kbd> goes forward again.
 - *Format*, *Minify* and *Sort* remove comments and say so. <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings them back.
 - Closing the window asks first when you changed a document and did not save it. A pasted document that you did not change is not asked about.
 - Saving replaces a file only once the new one is complete, so a crash does not leave half of it. A file that has hard links is written in place instead, so that all its names keep leading to it.
-- After a crash or a power cut, documents that were not saved come back at the next start without files. For this, a copy is kept in Diffract's configuration folder from a few seconds after a change until you save the document or close the window.
+- After a crash or a power cut, documents that were not saved come back at the next start without files. For this, a copy is kept in Diffract's configuration folder from a few seconds after a change until you save the document or close the window. Documents that were brought back twice and lost again right away are not opened a third time, in case they are the reason; they stay in the `recovery` folder there.
 - Files must be UTF-8, or UTF-16 with a byte order mark. Other encodings are refused, because guessing could change the data. The encoding, the byte order mark and Windows line endings are kept when you save.
 
 ## Views
@@ -63,6 +63,7 @@ Add files with *Add files…*, by dropping them on the view, or with *Add Modifi
 - **Renamed.** Two names that differ only in style (`userName`, `user_name`), a one-letter typo with a matching value (`adress`, `address`), or a new name with the same distinctive value.
 - **Invisible only.** Strings that look the same but contain a no-break space, a zero-width character, or an accent stored as a separate character. The diff draws these characters.
 - **Reordered.** Different property order, if you turn off *Ignore property order*.
+- **Repeated names** in one object: the last value counts, as in most programs. *Format* keeps all of them.
 - **Numbers** are compared as exact decimals. `1`, `1.0` and `1e0` are equal; `9007199254740993` and `9007199254740992` are not.
 - **Strings that hold JSON, a JWT or base64** are decoded and compared inside, with a badge on the line. Formatting inside them does not count. Exports keep the original strings.
 

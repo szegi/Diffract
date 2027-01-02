@@ -156,6 +156,39 @@ fn swapping_and_undo_keep_track_of_changes() {
 }
 
 #[test]
+fn swapping_can_be_taken_back() {
+    let mut driver = Driver::new();
+    driver.set_documents("[1]", "[2]");
+    let texts = |driver: &mut Driver| {
+        let documents = &driver.app().model.documents;
+        format!("{} {}", documents.left.text(), documents.right.text())
+    };
+    driver.act(Action::ClearBoth);
+    driver.act(Action::Undo(None));
+    driver.act(Action::Swap);
+    assert_eq!(texts(&mut driver), "[2] [1]");
+    driver.act(Action::Document(Side::Left, DocumentAction::Clear));
+    driver.act(Action::Undo(Some(Side::Left)));
+    assert_eq!(texts(&mut driver), "[2] [1]");
+    driver.act(Action::Undo(Some(Side::Left)));
+    assert_eq!(texts(&mut driver), "[1] [2]");
+    driver.act(Action::Redo(Some(Side::Left)));
+    assert_eq!(texts(&mut driver), "[2] [1]");
+}
+
+#[test]
+fn rewriting_keeps_the_end_of_the_last_line() {
+    let mut driver = Driver::new();
+    driver.set_documents("[1, 2]\n", "[1, 2]");
+    for side in Side::BOTH {
+        driver.act(Action::Document(side, DocumentAction::Minify));
+    }
+    let documents = &driver.app().model.documents;
+    assert_eq!(documents.left.text(), "[1,2]\n");
+    assert_eq!(documents.right.text(), "[1,2]");
+}
+
+#[test]
 fn a_document_that_changed_meanwhile_is_not_rewritten() {
     let mut driver = Driver::new();
     driver.set_documents("[1]", "[2]");

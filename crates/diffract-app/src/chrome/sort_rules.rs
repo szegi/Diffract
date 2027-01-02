@@ -1,6 +1,6 @@
 //! The table of sort rules in the options.
 
-use eframe::egui::{ComboBox, Grid, RichText, TextEdit, Ui};
+use eframe::egui::{vec2, ComboBox, Grid, RichText, TextEdit, Ui};
 
 use super::options::note_edit;
 use crate::app::Action;
@@ -65,17 +65,18 @@ fn show_rule(
     } else {
         "items, orders[*].lines, ** for all"
     };
-    let field = |text, hint| -> TextEdit {
-        text_field(text, hint)
-            .font(code_font(SMALL_SIZE))
-            .desired_width(field_width)
+    // A grid offers each cell only the width it had before.
+    let field = |ui: &mut Ui, text, hint| {
+        let field: TextEdit = text_field(text, hint).font(code_font(SMALL_SIZE));
+        let size = vec2(field_width, ui.spacing().interact_size.y);
+        ui.add_sized(size, field)
     };
-    note_edit(&ui.add(field(&mut rule.path, hint)), true, actions);
+    note_edit(&field(ui, &mut rule.path, hint), true, actions);
     if is_for_keys {
         ui.label("");
     } else {
         let hint = "name, user.name; empty = the items";
-        note_edit(&ui.add(field(&mut rule.field, hint)), true, actions);
+        note_edit(&field(ui, &mut rule.field, hint), true, actions);
     }
 
     let as_keys = [(RuleSortAs::Auto, "Name"), (RuleSortAs::Number, "Number")];

@@ -106,9 +106,8 @@ impl App {
     }
 
     pub(super) fn swap(&mut self, ctx: &Context) {
-        let documents = &mut self.model.documents;
-        std::mem::swap(&mut documents.left, &mut documents.right);
-        self.replacements.swap_sides();
+        self.replacements.swap(&mut self.model.documents);
+        self.toasts.hide_undoable();
         self.compare(ctx, Pause::None);
     }
 

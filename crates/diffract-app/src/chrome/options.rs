@@ -65,7 +65,10 @@ pub fn show(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
     let frame = Frame::new()
         .fill(p.surface)
         .inner_margin(Margin::symmetric(16, 12));
-    let most = ui.ctx().content_rect().height() * 0.6;
+    // The rest of the window, down to the filters of the list.
+    const OTHERS: f32 = 310.0;
+    let height = ui.ctx().content_rect().height();
+    let most = (height * 0.6).min(height - OTHERS);
     let shown = frame.show(ui, |ui| {
         let area = ScrollArea::vertical()
             .max_height(most)

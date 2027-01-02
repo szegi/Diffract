@@ -20,8 +20,14 @@ pub(super) enum UndoView {
     Restore,
 }
 
+enum Step {
+    Replace(Box<Replacement>),
+    /// The two documents changed places.
+    Swap,
+}
+
 /// Documents that gave way to others.
-struct Step {
+struct Replacement {
     documents: Sides<Option<Replaced>>,
     /// Set when the view should go back as well.
     view: Option<View>,
@@ -35,6 +41,29 @@ struct Replaced {
 }
 
 impl Step {
+    fn can_return(&self, side: Side, now: &Sides<Document>) -> bool {
+        match self {
+            Step::Replace(replacement) => replacement.can_return(side, now),
+            Step::Swap => true,
+        }
+    }
+
+    fn replacement(&self) -> Option<&Replacement> {
+        match self {
+            Step::Replace(replacement) => Some(replacement),
+            Step::Swap => None,
+        }
+    }
+
+    fn replacement_mut(&mut self) -> Option<&mut Replacement> {
+        match self {
+            Step::Replace(replacement) => Some(replacement),
+            Step::Swap => None,
+        }
+    }
+}
+
+impl Replacement {
     fn can_return(&self, side: Side, now: &Sides<Document>) -> bool {
         let replaced = self.documents[side].as_ref();
         replaced.is_some_and(|replaced| replaced.by == now[side].editor.state())
@@ -64,13 +93,20 @@ pub(super) enum Direction {
     Forth,
 }
 
+/// What a step back or forth did.
+enum Went {
+    Swapped,
+    /// The sides that changed, and the view to go to.
+    Replaced(Vec<Side>, Option<View>),
+}
+
 impl Replacements {
     fn record(&mut self, step: Step) {
         self.undone.clear();
         self.done.push(step);
         let mut bytes = 0;
         let fits = |step: &&Step| {
-            bytes += step.bytes();
+            bytes += step.replacement().map_or(0, Replacement::bytes);
             bytes <= MAX_BYTES
         };
         let kept = self.done.iter().rev().take(MAX_STEPS).take_while(fits);
@@ -80,19 +116,19 @@ impl Replacements {
 
     /// The latest replacement can be taken back, at least on one side.
     pub(super) fn can_undo_latest(&self, now: &Sides<Document>) -> bool {
-        let latest = self.done.last();
+        let latest = self.done.last().and_then(Step::replacement);
         latest.is_some_and(|step| Side::BOTH.iter().any(|side| step.can_return(*side, now)))
     }
 
     /// Exchange documents with the nearest step that reaches `side`, or any
-    /// side. Returns the sides that changed, and the view to go to.
+    /// side.
     fn go(
         &mut self,
         direction: Direction,
         side: Option<Side>,
         now: &mut Sides<Document>,
         view: View,
-    ) -> Option<(Vec<Side>, Option<View>)> {
+    ) -> Option<Went> {
         let (from, to) = match direction {
             Direction::Back => (&mut self.done, &mut self.undone),
             Direction::Forth => (&mut self.undone, &mut self.done),
@@ -101,12 +137,17 @@ impl Replacements {
             Some(side) => step.can_return(side, now),
             None => Side::BOTH.iter().any(|side| step.can_return(*side, now)),
         })?;
-        let step = &mut from[at];
+        let Step::Replace(step) = &mut from[at] else {
+            let swap = from.remove(at);
+            to.push(swap);
+            self.swap_sides(now);
+            return Some(Went::Swapped);
+        };
         let sides: Vec<Side> = Side::BOTH
             .into_iter()
             .filter(|side| step.can_return(*side, now))
             .collect();
-        let mut back = Step {
+        let mut back = Replacement {
             documents: Sides::new(None, None),
             view: step.view.map(|_| view),
         };
@@ -122,12 +163,20 @@ impl Replacements {
         if step.is_empty() {
             from.remove(at);
         }
-        to.push(back);
-        Some((sides, view))
+        to.push(Step::Replace(Box::new(back)));
+        Some(Went::Replaced(sides, view))
     }
 
-    pub(super) fn swap_sides(&mut self) {
-        for step in self.done.iter_mut().chain(&mut self.undone) {
+    /// Let the two documents change places.
+    pub(super) fn swap(&mut self, now: &mut Sides<Document>) {
+        self.swap_sides(now);
+        self.record(Step::Swap);
+    }
+
+    fn swap_sides(&mut self, now: &mut Sides<Document>) {
+        std::mem::swap(&mut now.left, &mut now.right);
+        let steps = self.done.iter_mut().chain(&mut self.undone);
+        for step in steps.filter_map(Step::replacement_mut) {
             std::mem::swap(&mut step.documents.left, &mut step.documents.right);
         }
     }
@@ -136,6 +185,7 @@ impl Replacements {
     /// was replaced.
     pub(super) fn documents_mut(&mut self) -> impl Iterator<Item = &mut Document> {
         let steps = self.done.iter_mut().chain(&mut self.undone);
+        let steps = steps.filter_map(Step::replacement_mut);
         let sides = steps.flat_map(|step| [&mut step.documents.left, &mut step.documents.right]);
         sides.flatten().map(|replaced| &mut replaced.document)
     }
@@ -153,7 +203,7 @@ impl App {
     ) -> bool {
         let documents = &mut self.model.documents;
         let had_text = Side::BOTH.iter().any(|side| !documents[*side].is_blank());
-        let mut step = Step {
+        let mut step = Replacement {
             documents: Sides::new(None, None),
             view: (view == UndoView::Restore).then_some(self.model.settings.view),
         };
@@ -172,7 +222,7 @@ impl App {
             self.toasts.show(message);
             return true;
         }
-        self.replacements.record(step);
+        self.replacements.record(Step::Replace(Box::new(step)));
         self.stop_closing();
         if had_text {
             self.toasts.show_undoable(message);
@@ -192,15 +242,21 @@ impl App {
     ) {
         let view = self.model.settings.view;
         let documents = &mut self.model.documents;
-        let Some((sides, view)) = self.replacements.go(direction, side, documents, view) else {
-            return;
+        self.toasts.hide_undoable();
+        let (sides, view) = match self.replacements.go(direction, side, documents, view) {
+            None => return,
+            Some(Went::Swapped) => {
+                self.toasts.show("Documents swapped");
+                self.compare(ctx, Pause::None);
+                return;
+            }
+            Some(Went::Replaced(sides, view)) => (sides, view),
         };
         let names: Vec<&str> = sides.iter().map(|side| side.name()).collect();
         let what = match direction {
             Direction::Back => "Restored",
             Direction::Forth => "Replaced again:",
         };
-        self.toasts.hide_undoable();
         self.toasts.show(format!("{what} {}", names.join(" and ")));
         self.compare(ctx, Pause::None);
         if let Some(view) = view {
