@@ -29,7 +29,7 @@ mod unitab;
 
 pub use compare::{compare_nodes, Comparison};
 pub use diff::{Change, ChangeKind, KindCounts, Options};
-pub use input::{decode_text, with_big_stack};
+pub use input::{decode_text, encode_text, with_big_stack, Encoding};
 pub use json::{ParseError, ParseOptions};
 pub use session::{compare, Document, InlineLine, Outcome, Session};
 pub use side::{Side, Sides};

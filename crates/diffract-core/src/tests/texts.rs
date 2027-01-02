@@ -26,9 +26,23 @@ fn format_and_minify() {
 }
 
 #[test]
+fn a_file_is_written_the_way_it_was_read() {
+    for bytes in [
+        &b"{}"[..],
+        b"\xEF\xBB\xBF{}",
+        b"\xFF\xFE{\0}\0",
+        b"\xFE\xFF\0{\0}",
+    ] {
+        let (text, encoding) = decode_text(bytes.to_vec()).unwrap();
+        assert_eq!(text, "{}");
+        assert_eq!(encode_text(text, encoding), bytes);
+    }
+}
+
+#[test]
 fn files_that_are_not_text_are_refused() {
-    assert_eq!(decode_text(b"\xEF\xBB\xBF{}".to_vec()).unwrap(), "{}");
-    assert_eq!(decode_text(b"\xFF\xFE{\0}\0".to_vec()).unwrap(), "{}");
+    let half = decode_text(b"\xFF\xFE{\0}\0 ".to_vec()).unwrap_err();
+    assert!(half.contains("middle of a character"), "{half}");
     assert!(decode_text(b"{\n\"a\":\"\xE9\"}".to_vec())
         .unwrap_err()
         .contains("line 2"));

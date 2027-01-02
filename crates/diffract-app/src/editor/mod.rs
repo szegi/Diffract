@@ -91,9 +91,24 @@ pub struct Editor {
     wants_focus: bool,
     /// Text an input method is still composing.
     composing: String,
+    beyond: Option<Beyond>,
+}
+
+/// Undo or redo was asked for, and the editor has nothing left to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Beyond {
+    Undo,
+    Redo,
 }
 
 impl Editor {
+    pub fn new(text: String) -> Editor {
+        Editor {
+            buffer: Buffer::new(text),
+            ..Editor::default()
+        }
+    }
+
     pub fn text(&self) -> &str {
         self.buffer.text()
     }
@@ -104,14 +119,6 @@ impl Editor {
         } else {
             self.buffer.line_count()
         }
-    }
-
-    /// Start over with another document.
-    pub fn set_text(&mut self, text: String) {
-        *self = Editor {
-            buffer: Buffer::new(text),
-            ..Editor::default()
-        };
     }
 
     /// Replace the whole text as one step that can be undone.
@@ -164,6 +171,11 @@ impl Editor {
         self.reveal = Some(Reveal::CaretWithContext);
     }
 
+    /// What was asked for since the last call and goes beyond this text.
+    pub fn take_beyond(&mut self) -> Option<Beyond> {
+        self.beyond.take()
+    }
+
     pub fn clear_band(&mut self) {
         self.band = None;
         self.cursor.anchor = self.cursor.head;
@@ -200,6 +212,7 @@ impl Editor {
 
     fn undo(&mut self) -> bool {
         let Some(edit) = self.history.undo() else {
+            self.beyond = Some(Beyond::Undo);
             return false;
         };
         let end = edit.at + edit.inserted.len();
@@ -212,6 +225,7 @@ impl Editor {
 
     fn redo(&mut self) -> bool {
         let Some(edit) = self.history.redo() else {
+            self.beyond = Some(Beyond::Redo);
             return false;
         };
         let end = edit.at + edit.removed.len();

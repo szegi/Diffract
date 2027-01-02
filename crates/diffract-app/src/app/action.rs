@@ -60,8 +60,10 @@ pub enum Action {
     Close(CloseChoice),
     /// Show a message.
     Tell(String),
-    /// The Undo button of the message on screen.
-    Undo,
+    /// Bring back what was replaced as a whole, on one side or the latest.
+    Undo(Option<Side>),
+    /// Take such an undo back.
+    Redo(Option<Side>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

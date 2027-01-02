@@ -111,7 +111,7 @@ impl App {
         if let Some(rewrite) = rewrite {
             // One step of the editor's own undo.
             self.model.documents[side].editor.rewrite(rewrite);
-            self.forget_before(side);
+            self.check_undo_offer();
             self.compare(ctx, Pause::None);
         }
         if running.how == Transform::Sort {

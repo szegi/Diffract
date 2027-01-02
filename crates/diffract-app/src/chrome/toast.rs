@@ -1,13 +1,15 @@
 //! Short messages at the bottom of the window.
 
-use eframe::egui::{Align2, Area, Button, Context, Frame, Id, Label, Margin, Order, RichText};
+use eframe::egui::{Align2, Area, Button, Context, Frame, Id, Label, Margin, Order, RichText, Ui};
 
 use crate::app::Action;
 use crate::theme::{bold_font, Palette, UI_SIZE};
 
 #[derive(Default)]
 pub struct Toasts {
-    current: Option<Toast>,
+    message: Option<Toast>,
+    /// A message with an Undo button. Other messages do not take it away.
+    undoable: Option<Toast>,
 }
 
 struct Toast {
@@ -19,72 +21,85 @@ struct Toast {
 
 impl Toasts {
     pub fn show(&mut self, text: impl Into<String>) {
-        self.set(text.into(), false);
+        self.message = Some(Toast::new(text.into(), false));
     }
 
     /// A message with an Undo button.
     pub fn show_undoable(&mut self, text: impl Into<String>) {
-        self.set(text.into(), true);
+        self.message = None;
+        self.undoable = Some(Toast::new(text.into(), true));
     }
 
-    pub fn hide(&mut self) {
-        self.current = None;
-    }
-
-    /// Take the message away if it offers an Undo that is no longer there.
+    /// Take the message away that offers an Undo which is no longer there.
     pub fn hide_undoable(&mut self) {
-        self.current.take_if(|toast| toast.has_undo);
-    }
-
-    fn set(&mut self, text: String, has_undo: bool) {
-        self.current = Some(Toast {
-            text,
-            has_undo,
-            end: None,
-        });
+        self.undoable = None;
     }
 
     pub fn draw(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
-        let Some(toast) = &mut self.current else {
-            return;
-        };
         let now = ctx.input(|i| i.time);
-        let end = *toast.end.get_or_insert(now + toast.seconds());
-        if now >= end {
-            self.current = None;
+        for toast in [&mut self.message, &mut self.undoable] {
+            toast.take_if(|toast| toast.seconds_left(now) <= 0.0);
+        }
+        let toasts = [&self.message, &self.undoable].into_iter().flatten();
+        if toasts.clone().next().is_none() {
             return;
         }
-        ctx.request_repaint_after_secs((end - now) as f32);
-        let p = Palette::of_theme(ctx.theme());
         let area = Area::new(Id::unique("message"))
             .order(Order::Tooltip)
             .anchor(Align2::CENTER_BOTTOM, [0.0, -76.0]);
-        let width = (ctx.content_rect().width() * 0.8).min(720.0);
         area.show(ctx, |ui| {
-            let frame = Frame::new()
-                .fill(p.text)
-                .corner_radius(9)
-                .inner_margin(Margin::symmetric(14, 8));
-            frame.show(ui, |ui| {
-                ui.set_max_width(width);
-                ui.horizontal(|ui| {
-                    let font = bold_font(UI_SIZE);
-                    let text = RichText::new(&toast.text).font(font.clone()).color(p.bg);
-                    ui.add(Label::new(text).wrap());
-                    if toast.has_undo {
-                        let undo = RichText::new("Undo").font(font).color(p.bg).underline();
-                        let button = Button::new(undo).frame_when_inactive(false);
-                        if ui.add(button).clicked() {
-                            actions.push(Action::Undo);
-                        }
-                    }
-                });
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.vertical_centered(|ui| {
+                for toast in toasts {
+                    toast.draw(ui, actions);
+                }
             });
         });
     }
 }
 
 impl Toast {
+    fn new(text: String, has_undo: bool) -> Toast {
+        Toast {
+            text,
+            has_undo,
+            end: None,
+        }
+    }
+
+    fn seconds_left(&mut self, now: f64) -> f64 {
+        let seconds = self.seconds();
+        *self.end.get_or_insert(now + seconds) - now
+    }
+
+    fn draw(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
+        let ctx = ui.ctx().clone();
+        if let Some(end) = self.end {
+            let now = ctx.input(|i| i.time);
+            ctx.request_repaint_after_secs((end - now) as f32);
+        }
+        let p = Palette::of_theme(ctx.theme());
+        let frame = Frame::new()
+            .fill(p.text)
+            .corner_radius(9)
+            .inner_margin(Margin::symmetric(14, 8));
+        frame.show(ui, |ui| {
+            ui.set_max_width((ctx.content_rect().width() * 0.8).min(720.0));
+            ui.horizontal(|ui| {
+                let font = bold_font(UI_SIZE);
+                let text = RichText::new(&self.text).font(font.clone()).color(p.bg);
+                ui.add(Label::new(text).wrap());
+                if self.has_undo {
+                    let undo = RichText::new("Undo").font(font).color(p.bg).underline();
+                    let button = Button::new(undo).frame_when_inactive(false);
+                    if ui.add(button).clicked() {
+                        actions.push(Action::Undo(None));
+                    }
+                }
+            });
+        });
+    }
+
     fn seconds(&self) -> f64 {
         const LONG: usize = 60;
         match self.text.len() {

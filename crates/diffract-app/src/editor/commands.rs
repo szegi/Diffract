@@ -132,8 +132,7 @@ mod tests {
     use super::*;
 
     fn editor(text: &str, at: usize) -> Editor {
-        let mut editor = Editor::default();
-        editor.set_text(text.into());
+        let mut editor = Editor::new(text.into());
         editor.cursor = Cursor::at(at);
         editor
     }

@@ -9,6 +9,7 @@ mod drops;
 mod export;
 mod files;
 mod navigation;
+mod replacing;
 mod rewriting;
 mod shortcuts;
 #[cfg(test)]
@@ -23,8 +24,8 @@ use eframe::Frame;
 pub use action::{Action, CloseChoice, DocumentAction, Export, LargeAction, ManyAction};
 use closing::Closing;
 use comparing::{Comparer, Pause};
-use documents::Before;
 use files::{FileEvent, FileTasks};
+use replacing::Replacements;
 use rewriting::Rewriter;
 
 use crate::chrome::{
@@ -65,7 +66,7 @@ pub struct App {
     comparer: Comparer,
     rewriter: Rewriter,
     files: FileTasks,
-    before: Option<Before>,
+    replacements: Replacements,
     closing: Closing,
     /// The document that had the focus last.
     focused_side: Side,
@@ -108,7 +109,7 @@ impl App {
             comparer: Comparer::default(),
             rewriter: Rewriter::default(),
             files: FileTasks::default(),
-            before: None,
+            replacements: Replacements::default(),
             closing: Closing::default(),
             focused_side: Side::Left,
             select_after_comparing: None,

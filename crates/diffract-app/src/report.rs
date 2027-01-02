@@ -148,7 +148,7 @@ fn code(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Comparison, Content};
+    use crate::model::{Comparison, Content, Document};
     use diffract_core::Options;
 
     #[test]
@@ -159,9 +159,9 @@ mod tests {
         ];
         let mut model = Model::default();
         for (side, text) in Side::BOTH.into_iter().zip(texts) {
-            model.documents[side].set(Content {
+            model.documents[side] = Document::new(Content {
                 text: text.into(),
-                source: None,
+                ..Content::default()
             });
         }
         model.settings.options.sort_array("items", "id");

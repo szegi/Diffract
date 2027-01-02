@@ -5,6 +5,7 @@ use eframe::egui::{Context, Theme};
 use eframe::Frame;
 
 use super::comparing::Pause;
+use super::replacing::Direction;
 use super::{Action, App, DocumentAction, LargeAction, ManyAction};
 use crate::model::labels::path_label;
 use crate::model::{Document, OptionSettings, View};
@@ -105,7 +106,8 @@ impl App {
             }
             Action::Close(choice) => self.answer_closing(ctx, frame, choice),
             Action::Tell(message) => self.toasts.show(message),
-            Action::Undo => self.undo(ctx),
+            Action::Undo(side) => self.go_to_replaced(ctx, Direction::Back, side),
+            Action::Redo(side) => self.go_to_replaced(ctx, Direction::Forth, side),
         }
     }
 

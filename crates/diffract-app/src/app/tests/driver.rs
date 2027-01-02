@@ -9,8 +9,9 @@ use eframe::egui::{vec2, Event, Key, Modifiers, OutputCommand, PointerButton, Po
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
+use crate::app::comparing::Pause;
 use crate::app::{Action, App, Start};
-use crate::model::{Content, Source, View};
+use crate::model::{Content, Document, Source, View};
 use crate::settings::ThemeChoice;
 
 pub struct Driver {
@@ -81,14 +82,16 @@ impl Driver {
     }
 
     pub fn set_named(&mut self, documents: [(&str, &str); 2]) {
-        let ctx = self.harness.ctx.clone();
         for (side, (name, text)) in Side::BOTH.into_iter().zip(documents) {
             let content = Content {
                 text: text.into(),
                 source: Some(Source::named(name)),
+                ..Content::default()
             };
-            self.app().set_document(&ctx, side, content);
+            self.app().model.documents[side] = Document::new(content);
         }
+        let ctx = self.harness.ctx.clone();
+        self.app().compare(&ctx, Pause::None);
         self.settle();
     }
 

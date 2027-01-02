@@ -13,7 +13,7 @@ use crate::editor::{Rewrite, TextState};
 
 const QUESTION: &str = "Save your changes before closing?";
 
-fn type_into(driver: &mut Driver, side: Side, text: &str) -> TextState {
+pub(super) fn type_into(driver: &mut Driver, side: Side, text: &str) -> TextState {
     let app = driver.app();
     app.model.documents[side]
         .editor
@@ -24,7 +24,7 @@ fn type_into(driver: &mut Driver, side: Side, text: &str) -> TextState {
 
 /// Send one frame's commands to the window, after pressing its close button
 /// if `is_requested`. Returns whether the window closes.
-fn closes(driver: &mut Driver, is_requested: bool) -> bool {
+pub(super) fn closes(driver: &mut Driver, is_requested: bool) -> bool {
     if is_requested {
         let viewports = &mut driver.harness.input_mut().viewports;
         let window = viewports.entry(ViewportId::ROOT).or_default();
@@ -46,7 +46,7 @@ fn closes(driver: &mut Driver, is_requested: bool) -> bool {
     }
 }
 
-fn saved(driver: &mut Driver, event: FileEvent) {
+pub(super) fn saved(driver: &mut Driver, event: FileEvent) {
     let ctx = driver.harness.ctx.clone();
     let frame = eframe::Frame::_new_kittest();
     driver.app().handle_file_event(&ctx, &frame, event);
@@ -106,10 +106,11 @@ fn the_window_closes_once_everything_is_saved() {
     let mut driver = Driver::new();
     let state = type_into(&mut driver, Side::Left, "[1]");
     let event = |state| {
-        FileEvent::Saved(Saved {
+        let saved = Saved {
             message: "Original saved".into(),
             state: Some(state),
-        })
+        };
+        FileEvent::Saved(saved, "new.json".into())
     };
     driver.app().closing = Closing::Saving;
     saved(&mut driver, FileEvent::SaveCancelled);
@@ -137,7 +138,7 @@ fn swapping_and_undo_keep_track_of_changes() {
     assert_eq!(unsaved(&mut driver), (false, true));
     driver.act(Action::ClearBoth);
     assert_eq!(unsaved(&mut driver), (false, false));
-    driver.act(Action::Undo);
+    driver.act(Action::Undo(None));
     assert_eq!(unsaved(&mut driver), (false, true));
 }
 

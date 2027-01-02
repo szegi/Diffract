@@ -1,6 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use diffract_core::Side;
+use diffract_core::{encode_text, Encoding, Side};
 
 use crate::editor::{Editor, TextState};
 
@@ -19,6 +19,14 @@ impl Source {
             path: None,
         }
     }
+
+    pub fn file(path: &Path) -> Source {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        Source {
+            name: name.to_string_lossy().into_owned(),
+            path: Some(path.to_path_buf()),
+        }
+    }
 }
 
 /// One of the two documents.
@@ -28,6 +36,8 @@ pub struct Document {
     pub source: Option<Source>,
     /// The editor works with `\n`; saving restores the file's own endings.
     has_crlf: bool,
+    /// How the file it came from is stored; saving keeps that too.
+    encoding: Encoding,
     /// The text that was opened, pasted or saved last.
     saved: Option<TextState>,
 }
@@ -37,18 +47,28 @@ pub struct Document {
 pub struct Content {
     pub text: String,
     pub source: Option<Source>,
+    pub encoding: Encoding,
 }
 
 impl Document {
-    pub fn set(&mut self, content: Content) {
-        let Content { mut text, source } = content;
-        self.has_crlf = text.contains("\r\n");
+    pub fn new(content: Content) -> Document {
+        let Content {
+            mut text,
+            source,
+            encoding,
+        } = content;
+        let has_crlf = text.contains("\r\n");
         if text.contains('\r') {
             text = text.replace("\r\n", "\n").replace('\r', "\n");
         }
-        self.editor.set_text(text);
-        self.source = source;
-        self.saved = Some(self.editor.state());
+        let editor = Editor::new(text);
+        Document {
+            saved: Some(editor.state()),
+            editor,
+            source,
+            has_crlf,
+            encoding,
+        }
     }
 
     /// Somebody changed the text, and no file has it like this.
@@ -56,22 +76,17 @@ impl Document {
         !self.is_blank() && self.saved != Some(self.editor.state())
     }
 
-    pub fn mark_unsaved(&mut self) {
-        self.saved = None;
-    }
-
     /// The text was saved as it was in this state, if it is this document's.
-    pub fn mark_saved(&mut self, state: TextState) {
+    /// From now on it belongs to the file at `path`.
+    pub fn mark_saved(&mut self, state: TextState, path: &Path) {
         if self.editor.knows(state) {
             self.saved = Some(state);
+            self.source = Some(Source::file(path));
         }
     }
 
-    pub fn content(&self) -> Content {
-        Content {
-            text: self.output(),
-            source: self.source.clone(),
-        }
+    pub fn has_content(&self, content: &Content) -> bool {
+        self.source == content.source && self.output() == content.text
     }
 
     pub fn text(&self) -> &str {
@@ -89,6 +104,11 @@ impl Document {
         } else {
             self.text().to_string()
         }
+    }
+
+    /// What to write to its file.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        encode_text(self.output(), self.encoding)
     }
 
     /// Its name, or what the side is called.
@@ -115,20 +135,22 @@ mod tests {
         use crate::editor::Rewrite;
         let mut document = Document::default();
         assert!(!document.is_unsaved());
-        document.set(Content {
+        document = Document::new(Content {
             text: "[1]".into(),
-            source: None,
+            ..Content::default()
         });
+        let path = Path::new("folder/new.json");
         let opened = document.editor.state();
         assert!(!document.is_unsaved());
         document.editor.rewrite(Rewrite::new("[2]".into()));
         assert!(document.is_unsaved());
-        document.mark_saved(document.editor.state());
+        document.mark_saved(document.editor.state(), path);
+        assert_eq!(document.name(Side::Left), "new.json");
         assert!(!document.is_unsaved());
-        document.mark_saved(opened);
+        document.mark_saved(opened, path);
         assert!(document.is_unsaved());
         // A state of another document.
-        document.mark_saved(Editor::default().state());
+        document.mark_saved(Editor::default().state(), path);
         assert!(document.is_unsaved());
         document.editor.rewrite(Rewrite::new(" ".into()));
         assert!(!document.is_unsaved(), "there is nothing to lose");
@@ -136,11 +158,10 @@ mod tests {
 
     #[test]
     fn line_endings_survive_editing() {
-        let mut document = Document::default();
         for (text, inside) in [("{\r\n}\r\n", "{\n}\n"), ("{\n}", "{\n}")] {
-            document.set(Content {
+            let document = Document::new(Content {
                 text: text.into(),
-                source: None,
+                ..Content::default()
             });
             assert_eq!(document.text(), inside);
             assert_eq!(document.output(), text);

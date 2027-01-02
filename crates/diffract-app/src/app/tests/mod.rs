@@ -1,6 +1,7 @@
 mod driver;
 mod films;
 mod large;
+mod replacing;
 mod safety;
 mod selecting;
 
@@ -12,7 +13,7 @@ use eframe::egui::{vec2, DroppedFile, Key, Modifiers};
 use super::{Action, DocumentAction, LargeAction, ManyAction, Start};
 use crate::editor::Rewrite;
 use crate::model::labels::{path_label, SortSuggestion};
-use crate::model::{Content, ListMode, View};
+use crate::model::{ListMode, View};
 use crate::settings::ThemeChoice;
 use driver::{Driver, TestFolder};
 
@@ -360,11 +361,8 @@ fn deep_and_wide_documents_do_not_break_the_views() {
         driver.set_view(view);
     }
     driver.act(Action::ClearBoth);
-    driver.act(Action::Undo);
-    let content = Content::default();
-    let ctx = driver.harness.ctx.clone();
-    driver.app().set_document(&ctx, Side::Left, content);
-    driver.settle();
+    driver.act(Action::Undo(None));
+    driver.act(Action::Document(Side::Left, DocumentAction::Clear));
 }
 
 #[test]
@@ -407,7 +405,7 @@ fn undo_leaves_the_other_document_alone() {
             .rewrite(Rewrite::new("[2, 3]".into()))
     };
     typed(driver.app());
-    driver.act(Action::Undo);
+    driver.act(Action::Undo(None));
     let documents = &driver.app().model.documents;
     assert_eq!(documents.left.text(), "[1]");
     assert_eq!(documents.right.text(), "[2, 3]");
@@ -419,7 +417,7 @@ fn undo_follows_documents_that_were_swapped() {
     driver.set_documents("[1]", "[2]");
     driver.act(Action::Document(Side::Left, DocumentAction::Clear));
     driver.act(Action::Swap);
-    driver.act(Action::Undo);
+    driver.act(Action::Undo(None));
     let documents = &driver.app().model.documents;
     assert_eq!(documents.left.text(), "[2]");
     assert_eq!(documents.right.text(), "[1]");
@@ -449,7 +447,7 @@ fn undo_does_not_throw_away_what_was_typed_since() {
         .rewrite(Rewrite::new("[\"typed\"]".into()));
     driver.act(Action::Document(Side::Left, DocumentAction::Edited));
     assert!(driver.shows("Undo"));
-    driver.act(Action::Undo);
+    driver.act(Action::Undo(None));
     let documents = &driver.app().model.documents;
     assert_eq!(documents.left.text(), "[\"typed\"]");
     assert_eq!(documents.right.text(), "[2]");

@@ -44,6 +44,16 @@ impl App {
             }
             has_find = i.consume_key(command, Key::F);
         });
+        // Text fields have an undo of their own.
+        if ctx.memory(|m| m.focused().is_none()) {
+            ctx.input_mut(|i| {
+                if i.consume_key(command_shift, Key::Z) || i.consume_key(command, Key::Y) {
+                    actions.push(Action::Redo(None));
+                } else if i.consume_key(command, Key::Z) {
+                    actions.push(Action::Undo(None));
+                }
+            });
+        }
         if has_find && self.model.settings.view == View::Large && self.large.is_viewing() {
             self.large.focus_search();
         } else if has_find {

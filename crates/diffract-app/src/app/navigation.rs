@@ -70,12 +70,9 @@ impl App {
         };
         self.model.settings.view = View::Edit;
         let editor = &mut self.model.documents[side].editor;
-        let start = error.offset as usize;
-        let length = editor.text()[start.min(editor.text().len())..]
-            .chars()
-            .next()
-            .map_or(0, char::len_utf8);
-        editor.show_range(start..start + length, None);
+        // Only the caret: a selected character would be typed over.
+        let at = error.offset as usize;
+        editor.show_range(at..at, None);
         editor.focus();
     }
 

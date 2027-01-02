@@ -4,7 +4,7 @@ use diffract_core::{Side, Sides};
 use eframe::egui::{pos2, vec2, Align, Color32, Id, Layout, Rect, RichText, Stroke, Ui, UiBuilder};
 
 use crate::app::{Action, DocumentAction};
-use crate::editor::EditorLook;
+use crate::editor::{Beyond, EditorLook};
 use crate::model::{Comparison, Document, Model};
 use crate::theme::{bold_font, palette, SMALL_SIZE, UI_SIZE};
 use crate::widgets::{mini_button, side_dot};
@@ -77,6 +77,11 @@ fn show_document(
     if response.changed() {
         actions.push(Action::Document(side, DocumentAction::Edited));
     }
+    // Before its first edit, a document may have taken another one's place.
+    actions.extend(document.editor.take_beyond().map(|beyond| match beyond {
+        Beyond::Undo => Action::Undo(Some(side)),
+        Beyond::Redo => Action::Redo(Some(side)),
+    }));
     if let Some(error) = error {
         let p = palette(ui);
         ui.painter().rect_filled(error_bar, 0.0, p.tint(p.rem));

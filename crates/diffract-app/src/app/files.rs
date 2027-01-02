@@ -36,7 +36,8 @@ pub enum FileEvent {
     Dropped(Side, Vec<ReadFile>),
     Targets(Vec<ReadFile>),
     LargePicked(Side, PathBuf),
-    Saved(Saved),
+    /// Written to this path.
+    Saved(Saved, PathBuf),
     SaveCancelled,
     /// Holds the message to show.
     Failed(String),
@@ -168,7 +169,7 @@ impl FileTasks {
             };
             is_writing.store(true, Ordering::Relaxed);
             match write(file.path()) {
-                Ok(()) => FileEvent::Saved(saved),
+                Ok(()) => FileEvent::Saved(saved, file.path().to_path_buf()),
                 Err(error) => FileEvent::Failed(format!("Couldn't save the file: {error}")),
             }
         });
@@ -176,7 +177,11 @@ impl FileTasks {
 }
 
 pub fn write_text(path: &Path, text: &str) -> Result<(), String> {
-    replace_file(path, |file| file.write_all(text.as_bytes()))
+    write_bytes(path, text.as_bytes())
+}
+
+pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    replace_file(path, |file| file.write_all(bytes))
 }
 
 fn dialog(frame: &Frame, title: &str) -> AsyncFileDialog {
@@ -197,16 +202,14 @@ fn read_file(path: &Path) -> ReadFile {
     if size > MOST_LOADED {
         return Ok(Loaded::TooLarge(path.to_path_buf()));
     }
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    let name = name.to_string_lossy().into_owned();
+    let source = Source::file(path);
     let bytes = fs::read(path).map_err(|error| error.to_string());
-    let text = bytes.and_then(decode_text);
-    let text = text.map_err(|error| format!("Couldn't open {name}: {error}"))?;
+    let decoded = bytes.and_then(decode_text);
+    let (text, encoding) =
+        decoded.map_err(|error| format!("Couldn't open {}: {error}", source.name))?;
     Ok(Loaded::Text(Content {
         text,
-        source: Some(Source {
-            name,
-            path: Some(path.to_path_buf()),
-        }),
+        source: Some(source),
+        encoding,
     }))
 }

@@ -1,5 +1,6 @@
 //! Opening, changing and saving the two documents.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use diffract_core::huge::Outcome;
@@ -8,99 +9,12 @@ use eframe::egui::Context;
 use eframe::Frame;
 
 use super::comparing::Pause;
-use super::files::{write_text, FileEvent, Loaded, ReadFile, Saved};
+use super::files::{write_bytes, FileEvent, Loaded, ReadFile, Saved};
+use super::replacing::UndoView;
 use super::{App, DocumentAction};
 use crate::model::{Content, Source, View, PASTED};
 
-/// How things were before a whole document was replaced.
-pub(super) struct Before {
-    /// Only what was replaced: the other document may be edited since.
-    contents: Sides<Option<Replaced>>,
-    /// Set when the view should go back as well.
-    view: Option<View>,
-}
-
-struct Replaced {
-    content: Content,
-    /// It had changes that are in no file.
-    is_unsaved: bool,
-}
-
-/// Whether Undo also returns to the view before.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum UndoView {
-    Keep,
-    Restore,
-}
-
 impl App {
-    pub(super) fn set_document(&mut self, ctx: &Context, side: Side, content: Content) {
-        self.model.documents[side].set(content);
-        self.compare(ctx, Pause::None);
-    }
-
-    /// Replacing whole documents is outside the editors' own undo, so the
-    /// message about it offers a way back.
-    pub(super) fn undoable(
-        &mut self,
-        message: impl Into<String>,
-        view: UndoView,
-        change: impl FnOnce(&mut App),
-    ) {
-        let documents = &self.model.documents;
-        let had_text = Side::BOTH.iter().any(|side| !documents[*side].is_blank());
-        let mut contents = Sides::from_fn(|side| {
-            Some(Replaced {
-                content: documents[side].content(),
-                is_unsaved: documents[side].is_unsaved(),
-            })
-        });
-        let view = (view == UndoView::Restore).then_some(self.model.settings.view);
-        change(self);
-        if had_text {
-            for side in Side::BOTH {
-                let now = self.model.documents[side].content();
-                contents[side].take_if(|old| old.content == now);
-            }
-            self.before = Some(Before { contents, view });
-            self.toasts.show_undoable(message);
-        } else {
-            self.before = None;
-            self.toasts.hide_undoable();
-        }
-    }
-
-    /// Undo must not throw away what was typed after a replacement.
-    pub(super) fn forget_before(&mut self, side: Side) {
-        let Some(before) = &mut self.before else {
-            return;
-        };
-        before.contents[side] = None;
-        if before.contents[side.other()].is_none() {
-            self.before = None;
-            self.toasts.hide_undoable();
-        }
-    }
-
-    pub(super) fn undo(&mut self, ctx: &Context) {
-        self.toasts.hide();
-        let Some(before) = self.before.take() else {
-            return;
-        };
-        let Sides { left, right } = before.contents;
-        for (side, replaced) in [(Side::Left, left), (Side::Right, right)] {
-            if let Some(replaced) = replaced {
-                self.set_document(ctx, side, replaced.content);
-                if replaced.is_unsaved {
-                    self.model.documents[side].mark_unsaved();
-                }
-            }
-        }
-        if let Some(view) = before.view {
-            self.set_view(view);
-        }
-    }
-
     pub(super) fn document_action(
         &mut self,
         ctx: &Context,
@@ -111,7 +25,8 @@ impl App {
         let name = side.name();
         match action {
             DocumentAction::Edited => {
-                self.forget_before(side);
+                self.check_undo_offer();
+                self.stop_closing();
                 self.compare(ctx, Pause::Editing);
             }
             DocumentAction::Open => self.files.open(ctx, frame, side),
@@ -141,9 +56,8 @@ impl App {
             }
             DocumentAction::Clear => {
                 let message = format!("{name} cleared");
-                self.undoable(message, UndoView::Keep, |app| {
-                    app.set_document(ctx, side, Content::default());
-                });
+                let nothing = [(side, Content::default())];
+                self.replace_documents(ctx, message, UndoView::Keep, nothing);
             }
         }
     }
@@ -163,10 +77,12 @@ impl App {
             }
         };
         let message = format!("Pasted into {}", side.name());
-        let source = Some(Source::named(PASTED));
-        self.undoable(message, UndoView::Keep, |app| {
-            app.set_document(ctx, side, Content { text, source });
-        });
+        let content = Content {
+            text,
+            source: Some(Source::named(PASTED)),
+            ..Content::default()
+        };
+        self.replace_documents(ctx, message, UndoView::Keep, [(side, content)]);
     }
 
     pub(super) fn save_document(&mut self, ctx: &Context, frame: &Frame, side: Side) {
@@ -180,56 +96,55 @@ impl App {
             Side::Left => "original.json",
             Side::Right => "modified.json",
         });
-        let text = document.output();
+        let bytes = document.to_bytes();
         let saved = Saved {
             message: format!("{} saved", side.name()),
             state: Some(state),
         };
-        let write = move |path: &std::path::Path| write_text(path, &text);
+        let write = move |path: &Path| write_bytes(path, &bytes);
         self.files.save(ctx, frame, name, saved, write);
     }
 
     pub(super) fn swap(&mut self, ctx: &Context) {
         let documents = &mut self.model.documents;
         std::mem::swap(&mut documents.left, &mut documents.right);
-        if let Some(Before { contents, .. }) = &mut self.before {
-            std::mem::swap(&mut contents.left, &mut contents.right);
-        }
+        self.replacements.swap_sides();
         self.compare(ctx, Pause::None);
     }
 
     pub(super) fn clear_both(&mut self, ctx: &Context) {
-        self.undoable("Both documents cleared", UndoView::Keep, |app| {
-            for side in Side::BOTH {
-                app.set_document(ctx, side, Content::default());
-            }
-        });
+        let nothing = Side::BOTH.map(|side| (side, Content::default()));
+        self.replace_documents(ctx, "Both documents cleared", UndoView::Keep, nothing);
     }
 
     pub(super) fn load_sample(&mut self, ctx: &Context) {
         let sample = |name: &str, text: &str| Content {
             text: text.trim_end().to_string(),
             source: Some(Source::named(name)),
+            ..Content::default()
         };
-        self.undoable("Sample loaded", UndoView::Restore, |app| {
-            let left = include_str!("../../assets/order-v1.json");
-            let right = include_str!("../../assets/order-v2.json");
-            app.set_document(ctx, Side::Left, sample("order-v1.json", left));
-            app.set_document(ctx, Side::Right, sample("order-v2.json", right));
-            if app.model.settings.view == View::Edit {
-                app.set_view(View::Split);
-            }
-        });
+        let left = include_str!("../../assets/order-v1.json");
+        let right = include_str!("../../assets/order-v2.json");
+        let documents = [
+            (Side::Left, sample("order-v1.json", left)),
+            (Side::Right, sample("order-v2.json", right)),
+        ];
+        self.replace_documents(ctx, "Sample loaded", UndoView::Restore, documents);
+        if self.model.settings.view == View::Edit {
+            self.set_view(View::Split);
+        }
     }
 
     pub(super) fn handle_file_event(&mut self, ctx: &Context, frame: &Frame, event: FileEvent) {
         match event {
             FileEvent::Cancelled => {}
-            FileEvent::Saved(saved) => {
+            FileEvent::Saved(saved, path) => {
                 self.toasts.show(saved.message);
                 if let Some(state) = saved.state {
-                    for side in Side::BOTH {
-                        self.model.documents[side].mark_saved(state);
+                    let Sides { left, right } = &mut self.model.documents;
+                    let replaced = self.replacements.documents_mut();
+                    for document in [left, right].into_iter().chain(replaced) {
+                        document.mark_saved(state, &path);
                     }
                     self.save_next(ctx, frame);
                 }
@@ -247,22 +162,28 @@ impl App {
                 self.set_view(if is_pair { View::Split } else { View::Edit });
                 self.open_all(ctx, Side::Left, files);
             }
-            FileEvent::Targets(files) => {
-                for file in self.readable(files) {
-                    match file {
-                        Loaded::Text(content) => {
-                            let name = content.source.map_or(String::new(), |s| s.name);
-                            self.many.add(&name, content.text);
-                        }
-                        Loaded::TooLarge(path) => {
-                            let name = path.file_name().unwrap_or_default().to_string_lossy();
-                            let message =
-                                format!("{name} is too large to compare with several files");
-                            self.toasts.show(message);
-                        }
-                    }
+            FileEvent::Targets(files) => self.add_targets(files),
+        }
+    }
+
+    /// Add files to the many view.
+    fn add_targets(&mut self, files: Vec<ReadFile>) {
+        let mut problems = Vec::new();
+        for file in files {
+            match file {
+                Ok(Loaded::Text(content)) => {
+                    let name = content.source.map_or(String::new(), |s| s.name);
+                    self.many.add(&name, content.text);
                 }
+                Ok(Loaded::TooLarge(path)) => {
+                    let name = Source::file(&path).name;
+                    problems.push(format!("{name} is too large to compare with several files"));
+                }
+                Err(problem) => problems.push(problem),
             }
+        }
+        if !problems.is_empty() {
+            self.toasts.show(problems.join("\n"));
         }
     }
 
@@ -270,44 +191,42 @@ impl App {
     fn open_all(&mut self, ctx: &Context, side: Side, files: Vec<ReadFile>) {
         // A file that cannot be read keeps its side, so the other one does too.
         let first = if files.len() >= 2 { Side::Left } else { side };
-        let sides = [first, first.other()];
-        let files: Vec<(Side, Loaded)> = sides
-            .into_iter()
-            .zip(files)
-            .flat_map(|(side, file)| {
-                let file = self.readable(vec![file]).pop();
-                file.map(|file| (side, file))
-            })
-            .collect();
-        let is_too_large = |(_, file): &(Side, Loaded)| matches!(file, Loaded::TooLarge(_));
-        if files.iter().any(is_too_large) {
-            self.open_large(ctx, files);
-            return;
-        }
-        let files: Vec<(Side, Content)> = files
-            .into_iter()
-            .filter_map(|(side, file)| match file {
-                Loaded::Text(content) => Some((side, content)),
-                Loaded::TooLarge(_) => None,
-            })
-            .collect();
-        let names: Vec<&str> = files
-            .iter()
-            .filter_map(|(_, file)| Some(file.source.as_ref()?.name.as_str()))
-            .collect();
-        if names.is_empty() {
-            return;
-        }
-        let message = format!("Opened {}", names.join(" and "));
-        self.undoable(message, UndoView::Keep, |app| {
-            for (side, file) in files {
-                app.set_document(ctx, side, file);
+        let mut problems = Vec::new();
+        let mut loaded = Vec::new();
+        for (side, file) in [first, first.other()].into_iter().zip(files) {
+            match file {
+                Ok(file) => loaded.push((side, file)),
+                Err(problem) => problems.push(problem),
             }
-        });
+        }
+        let is_too_large = |(_, file): &(Side, Loaded)| matches!(file, Loaded::TooLarge(_));
+        if loaded.iter().any(is_too_large) {
+            self.open_large(ctx, loaded, problems);
+            return;
+        }
+        let mut names = Vec::new();
+        let mut contents = Vec::new();
+        for (side, file) in loaded {
+            if let Loaded::Text(content) = file {
+                names.extend(content.source.as_ref().map(|source| source.name.clone()));
+                contents.push((side, content));
+            }
+        }
+        if contents.is_empty() {
+            self.toasts.show(problems.join("\n"));
+            return;
+        }
+        let has_problem = !problems.is_empty();
+        problems.push(format!("Opened {}", names.join(" and ")));
+        let message = problems.join("\n");
+        let is_shown = self.replace_documents(ctx, message.as_str(), UndoView::Keep, contents);
+        if has_problem && !is_shown {
+            self.toasts.show(message);
+        }
     }
 
     /// Show files that are too large to load, and what was opened with them.
-    fn open_large(&mut self, ctx: &Context, files: Vec<(Side, Loaded)>) {
+    fn open_large(&mut self, ctx: &Context, files: Vec<(Side, Loaded)>, mut problems: Vec<String>) {
         let first = files.first().map_or(Side::Left, |(side, _)| *side);
         for (side, file) in files {
             let path = match file {
@@ -319,27 +238,11 @@ impl App {
             }
         }
         self.set_view(View::Large);
-        let message = match self.large.view_files(ctx, first) {
+        problems.push(match self.large.view_files(ctx, first) {
             Ok(()) => "Large files open here, for reading and searching only".into(),
             Err(problem) => problem,
-        };
-        self.toasts.show(message);
-    }
-
-    /// The files that could be read. The others are reported.
-    fn readable(&mut self, files: Vec<ReadFile>) -> Vec<Loaded> {
-        let mut contents = Vec::new();
-        let mut errors = Vec::new();
-        for file in files {
-            match file {
-                Ok(content) => contents.push(content),
-                Err(error) => errors.push(error),
-            }
-        }
-        if !errors.is_empty() {
-            self.toasts.show(errors.join("\n"));
-        }
-        contents
+        });
+        self.toasts.show(problems.join("\n"));
     }
 
     /// Open a target of the many view as the Modified document.
@@ -350,13 +253,13 @@ impl App {
         let content = Content {
             text: target.text.clone(),
             source: Some(Source::named(&target.name)),
+            ..Content::default()
         };
         let message = format!("Opened {} as Modified", target.name);
-        self.undoable(message, UndoView::Restore, |app| {
-            app.select_after_comparing = Some(path);
-            app.set_document(ctx, Side::Right, content);
-            app.set_view(View::Split);
-        });
+        self.replace_documents(ctx, message, UndoView::Restore, [(Side::Right, content)]);
+        self.select_after_comparing = Some(path);
+        self.compare(ctx, Pause::None);
+        self.set_view(View::Split);
     }
 
     /// Open a record that differs in two large files.
@@ -386,13 +289,15 @@ impl App {
                     name: format!("{name} #{}", at.ordinal),
                     path: Some(path.clone()),
                 }),
+                ..Content::default()
             }
         };
         let message = format!("Opened {}", sample.key);
-        self.undoable(message, UndoView::Restore, |app| {
-            app.set_document(ctx, Side::Left, content(Side::Left, records.left));
-            app.set_document(ctx, Side::Right, content(Side::Right, records.right));
-            app.set_view(if is_pair { View::Split } else { View::Edit });
-        });
+        let documents = [
+            (Side::Left, content(Side::Left, records.left)),
+            (Side::Right, content(Side::Right, records.right)),
+        ];
+        self.replace_documents(ctx, message, UndoView::Restore, documents);
+        self.set_view(if is_pair { View::Split } else { View::Edit });
     }
 }
