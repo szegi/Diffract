@@ -135,7 +135,7 @@ Files over 50 MB open here by themselves, for reading only. *View* does the same
 - *Find* searches the whole of both files in the background and lists what it finds; *Stop* ends it early. <kbd>F3</kbd> goes to the next match. A match is always within one line.
 - *Regex* takes a [regular expression](https://docs.rs/regex/latest/regex/#syntax).
 - Lines longer than 4,000 bytes, as in minified JSON, are shown in pieces. Only the first piece has a line number.
-- *Reload* appears when another program changes the file.
+- *Reload* appears when another program changes the file. It stays at the place you were at.
 
 ## Export
 

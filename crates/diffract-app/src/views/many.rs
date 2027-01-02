@@ -2,7 +2,10 @@
 
 use diffract_core::many::{compare_many, Cell, Matrix, Row, Target};
 use diffract_core::{with_big_stack, ChangeKind, Side};
-use eframe::egui::{vec2, Align, Context, Frame, Layout, Margin, RichText, Stroke, StrokeKind, Ui};
+use eframe::egui::{
+    vec2, Align, Color32, Context, FontId, Frame, Label, Layout, Margin, RichText, Stroke,
+    StrokeKind, Ui,
+};
 
 use super::table::bar_frame;
 use crate::app::{Action, ManyAction};
@@ -171,6 +174,7 @@ impl ManyView {
                 let room = vec2(ui.available_width() - SWITCH, 26.0);
                 let wrapped = Layout::left_to_right(Align::Center).with_main_wrap(true);
                 ui.allocate_ui_with_layout(room, wrapped, |ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
                     side_dot(ui, Side::Left);
                     ui.label(RichText::new("Baseline").color(p.muted));
                     let name = model.documents.left.name(Side::Left);
@@ -215,18 +219,28 @@ impl ManyView {
             .stroke(Stroke::new(1.0, edge))
             .corner_radius(8)
             .inner_margin(Margin::symmetric(8, 1));
+        let (text, color) = match status {
+            None => (String::new(), p.muted),
+            Some(Err(_)) => ("invalid JSON".into(), p.rem),
+            Some(Ok(counts)) => {
+                let text = counted(counts.total(), "difference", "differences");
+                (text, p.muted)
+            }
+        };
+        let (name_width, width) = target_width(ui, name, &text);
+        // A frame does not go to the next line by itself.
+        if ui.available_size_before_wrap().x < width {
+            ui.end_row();
+        }
         let shown = frame.show(ui, |ui| {
-            ui.label(RichText::new(name).font(bold_font(SMALL_SIZE)));
-            let (text, color) = match status {
-                None => (String::new(), p.muted),
-                Some(Err(_)) => ("invalid JSON".into(), p.rem),
-                Some(Ok(counts)) => {
-                    let text = counted(counts.total(), "difference", "differences");
-                    (text, p.muted)
-                }
-            };
+            let title = RichText::new(name.as_str()).font(bold_font(SMALL_SIZE));
+            ui.scope(|ui| {
+                ui.set_max_width(name_width);
+                ui.add(Label::new(title).truncate());
+            });
             if !text.is_empty() {
-                ui.label(RichText::new(text).size(SMALL_SIZE).color(color));
+                let text = RichText::new(text).size(SMALL_SIZE).color(color);
+                ui.add(Label::new(text).extend());
             }
             let close = ui.small_button("×").on_hover_text("Remove");
             if close.accessible_name(format!("Remove {name}")).clicked() {
@@ -237,6 +251,21 @@ impl ManyView {
             shown.response.on_hover_text(error);
         }
     }
+}
+
+/// The room for a target's name in the bar, and for all of the target.
+fn target_width(ui: &Ui, name: &str, status: &str) -> (f32, f32) {
+    const LONGEST_NAME: f32 = 260.0;
+    /// The margins, the gaps and the button.
+    const OTHERS: f32 = 64.0;
+    let width = |text: &str, font: FontId| {
+        let text = ui
+            .painter()
+            .layout_no_wrap(text.into(), font, Color32::WHITE);
+        text.size().x.ceil()
+    };
+    let name = width(name, bold_font(SMALL_SIZE)).min(LONGEST_NAME) + 1.0;
+    (name, name + width(status, ui_font(SMALL_SIZE)) + OTHERS)
 }
 
 /// What the matrix leaves out.

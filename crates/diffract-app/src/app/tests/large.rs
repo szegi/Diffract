@@ -101,3 +101,25 @@ fn a_file_that_is_too_large_opens_in_the_viewer() {
     let found = driver.app().large.viewer().found(Side::Left);
     assert_eq!(found, (1, Some(1)));
 }
+
+#[test]
+fn a_reloaded_file_stays_at_its_place() {
+    let folder = TestFolder::new("reload");
+    let mut driver = with_files(&folder);
+    driver.act(Action::Large(LargeAction::View(Side::Left)));
+    driver.app().large.viewer().go_to_line(2000);
+    driver.settle();
+    let before = driver.app().large.viewer().lines(Side::Left);
+    assert!(before.contains(&2000));
+
+    folder.write("left.ndjson", &records(0..3100, usize::MAX));
+    // The viewer looks at the file once a second.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    driver.settle();
+    driver.click("Reload");
+    assert_eq!(driver.app().large.viewer().lines(Side::Left), before);
+    driver.app().large.viewer().go_to_line(3100);
+    driver.settle();
+    let lines = driver.app().large.viewer().lines(Side::Left);
+    assert!(lines.contains(&3100));
+}

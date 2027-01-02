@@ -2,7 +2,7 @@
 
 use diffract_core::{Change, ChangeKind, Session, Side};
 
-use crate::format::count;
+use crate::format::counted;
 use crate::model::labels::{change_label, path_label};
 use crate::model::{FilterMode, Model, RuleTarget, SortRuleSettings};
 
@@ -11,9 +11,9 @@ pub fn build(model: &Model, session: &Session) -> String {
     for side in Side::BOTH {
         let document = &model.documents[side];
         let name = document.source.as_ref().map(|s| s.name.as_str());
-        let size = count(document.editor.line_count());
+        let size = counted(document.editor.line_count(), "line", "lines");
         let name = name.unwrap_or("pasted text");
-        lines.push(format!("- {}: {name} ({size} lines)", side.name()));
+        lines.push(format!("- {}: {name} ({size})", side.name()));
     }
     let now = jiff::Zoned::now().strftime("%Y-%m-%d %H:%M:%S");
     lines.push(format!("- Generated: {now}"));

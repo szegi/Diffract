@@ -16,6 +16,9 @@ pub(super) const ROW: f32 = 20.0;
 /// Most text that is copied at once.
 const MOST_COPIED: usize = 64 << 20;
 
+/// More bytes than the rows on a screen usually have.
+const SCREENFUL: u64 = 1 << 20;
+
 const CHECK_FOR_CHANGES: Duration = Duration::from_secs(1);
 
 pub(super) struct FilePane {
@@ -42,6 +45,8 @@ enum Target {
     /// Counted from 0.
     Line(u64),
     Byte(u64),
+    /// The row with this byte goes to the top.
+    Top(u64),
 }
 
 /// Rows on screen.
@@ -79,6 +84,15 @@ impl FilePane {
             checked: Instant::now(),
             has_changed: false,
         })
+    }
+
+    /// The file as it is now, at the place shown here.
+    pub fn reopen(&self, ctx: &Context) -> Result<FilePane, String> {
+        let mut pane = FilePane::open(ctx, self.file.path())?;
+        pane.target = self.rows.rows.first().map(|row| Target::Top(row.offset));
+        pane.scroll.x = self.scroll.x;
+        pane.widest = self.widest;
+        Ok(pane)
     }
 
     pub fn is_busy(&self) -> bool {
@@ -178,6 +192,8 @@ impl FilePane {
         let is_known = match target {
             Target::Line(line) => line < extent.lines,
             Target::Byte(byte) => byte < extent.bytes_read,
+            // With the rows below it, or it could not be at the top yet.
+            Target::Top(byte) => byte + SCREENFUL < extent.bytes_read,
         };
         if !is_known && !extent.is_complete && extent.error.is_none() {
             return;
@@ -192,6 +208,11 @@ impl FilePane {
         let row = match target {
             Target::Line(line) => self.file.row_of_line(line)?,
             Target::Byte(byte) => self.file.row_at(byte)?,
+            Target::Top(byte) => {
+                let row = self.file.row_at(byte)?;
+                self.scroll.y = row as f64 * f64::from(ROW);
+                return Ok(());
+            }
         };
         let first = self.scroll.rows(view, ROW, usize::MAX);
         // Rows near the edges have too little around them.
@@ -203,7 +224,7 @@ impl FilePane {
             return Ok(());
         };
         let column = match target {
-            Target::Line(_) => 0,
+            Target::Line(_) | Target::Top(_) => 0,
             Target::Byte(byte) => {
                 let inside = floor_char(&shown.text, (byte - shown.offset.min(byte)) as usize);
                 count_chars(&shown.text[..inside])

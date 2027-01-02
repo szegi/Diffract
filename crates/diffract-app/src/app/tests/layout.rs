@@ -4,7 +4,8 @@ use diffract_core::Side;
 use eframe::egui::{vec2, Role};
 use egui_kittest::kittest::{NodeT, Queryable};
 
-use super::driver::Driver;
+use super::driver::{Driver, TestFolder};
+use crate::app::files::FileEvent;
 use crate::app::{Action, Start};
 use crate::model::{FilterMode, View};
 
@@ -151,4 +152,43 @@ fn items_shown_in_another_order_are_pointed_out() {
     assert!(driver.app().model.session().unwrap().is_lined_up());
     driver.set_documents("[1]", "[2]");
     assert!(!driver.app().model.session().unwrap().is_lined_up());
+}
+
+#[test]
+fn targets_go_to_the_next_line_as_a_whole() {
+    let folder = TestFolder::new("targets");
+    let names = [
+        "a.json",
+        "production.json",
+        "staging.json",
+        "test.json",
+        "x.json",
+    ];
+    let long = format!("{}.json", "long-name-".repeat(12));
+    let names = names.into_iter().chain([long.as_str()]);
+    let files: Vec<_> = names.map(|name| folder.write(name, "[1, 2]")).collect();
+    for size in [SMALL, vec2(1440.0, 900.0)] {
+        let mut driver = Driver::with(size, Start::default());
+        driver.set_documents("[1]", "[2]");
+        driver.set_view(View::Many);
+        let ctx = driver.harness.ctx.clone();
+        let app = driver.app();
+        app.files.read(&ctx, files.clone(), FileEvent::Targets);
+        driver.settle();
+        driver.shot(&format!("targets-{}", size.x));
+        let buttons = driver.harness.query_all_by_role(Role::Button);
+        let names = buttons.filter_map(|node| {
+            let name = node.accesskit_node().label()?;
+            name.starts_with("Remove ").then(|| node.rect())
+        });
+        let rects: Vec<_> = names.collect();
+        assert_eq!(rects.len(), files.len());
+        for rect in rects {
+            // A squeezed target has its button far down.
+            assert!(
+                rect.bottom() < 200.0 && rect.right() < size.x - 340.0,
+                "{rect:?}"
+            );
+        }
+    }
 }

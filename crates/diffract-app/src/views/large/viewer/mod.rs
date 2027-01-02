@@ -215,8 +215,7 @@ impl Viewer {
         };
         let (head, mut body) = area.split_top_bottom_at_y(area.top() + HEAD);
         if show_heading(ui, head, side, pane, is_active) {
-            let path = pane.file.path().to_path_buf();
-            match FilePane::open(ui.ctx(), &path) {
+            match pane.reopen(ui.ctx()) {
                 Ok(new) => *pane = new,
                 Err(problem) => actions.push(Action::Tell(problem)),
             }
@@ -337,6 +336,11 @@ fn percent(part: u64, whole: u64) -> String {
 impl Viewer {
     pub fn fill_search(&mut self, text: &str) {
         self.bar.fill(text);
+    }
+
+    pub fn go_to_line(&mut self, line: u64) {
+        let pane = self.panes[self.active].as_mut().unwrap();
+        pane.go_to_line(line - 1);
     }
 
     /// The number of hits in a file, and the line of the current one.
