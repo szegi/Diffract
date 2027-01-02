@@ -15,6 +15,7 @@ pub struct Toasts {
 struct Toast {
     text: String,
     has_undo: bool,
+    seconds: f64,
     /// When it disappears; set when it is first drawn.
     end: Option<f64>,
 }
@@ -22,6 +23,15 @@ struct Toast {
 impl Toasts {
     pub fn show(&mut self, text: impl Into<String>) {
         self.message = Some(Toast::new(text.into(), false));
+    }
+
+    /// A message about something that nobody expects.
+    pub fn show_longer(&mut self, text: impl Into<String>) {
+        let toast = Toast::new(text.into(), false);
+        self.message = Some(Toast {
+            seconds: 15.0,
+            ..toast
+        });
     }
 
     /// A message with an Undo button.
@@ -60,16 +70,22 @@ impl Toasts {
 
 impl Toast {
     fn new(text: String, has_undo: bool) -> Toast {
+        const LONG: usize = 60;
+        let seconds = match text.len() {
+            _ if has_undo => 8.0,
+            length if length > LONG => 5.0,
+            _ => 2.2,
+        };
         Toast {
             text,
             has_undo,
+            seconds,
             end: None,
         }
     }
 
     fn seconds_left(&mut self, now: f64) -> f64 {
-        let seconds = self.seconds();
-        *self.end.get_or_insert(now + seconds) - now
+        *self.end.get_or_insert(now + self.seconds) - now
     }
 
     fn draw(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -98,14 +114,5 @@ impl Toast {
                 }
             });
         });
-    }
-
-    fn seconds(&self) -> f64 {
-        const LONG: usize = 60;
-        match self.text.len() {
-            _ if self.has_undo => 8.0,
-            length if length > LONG => 5.0,
-            _ => 2.2,
-        }
     }
 }

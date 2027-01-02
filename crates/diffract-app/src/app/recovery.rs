@@ -13,7 +13,7 @@ use super::files::FileEvent;
 use super::replacing::UndoView;
 use super::App;
 use crate::editor::TextState;
-use crate::model::{Content, Document, Source};
+use crate::model::{Content, Document, Source, View};
 use crate::task::{Poll, Task};
 
 /// How long a change may be without a copy.
@@ -312,8 +312,9 @@ impl App {
         let what = names.join(" and ");
         let message = format!("Restored {what}, not saved when Diffract stopped last time");
         if !self.replace_documents(ctx, message.as_str(), UndoView::Keep, lost.documents) {
-            self.toasts.show(message);
+            self.toasts.show_longer(message);
         }
+        self.set_view(View::Edit);
         for side in sides {
             self.model.documents[side].mark_unsaved();
         }

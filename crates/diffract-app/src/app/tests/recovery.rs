@@ -6,6 +6,7 @@ use eframe::App as _;
 use super::driver::{Driver, TestFolder};
 use super::safety::type_into;
 use crate::app::Start;
+use crate::model::View;
 
 fn start(folder: &TestFolder) -> Driver {
     let start = Start {
@@ -68,6 +69,7 @@ fn documents_come_back_after_a_crash() {
     assert!(documents.right.is_unsaved());
     assert!(documents.left.is_blank());
     assert!(driver.shows("Restored Modified"));
+    assert_eq!(driver.app().model.settings.view, View::Edit);
     wait(&mut driver);
     assert_eq!(copies(&folder), 1, "the old copy is replaced");
 
